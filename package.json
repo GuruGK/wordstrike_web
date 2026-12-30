@@ -1,0 +1,12 @@
+{
+  "name": "word-strike",
+  "version": "1.0.0",
+  "description": "Word Strike — 5x5 glossy Yellow & Violet multiplayer word game with real-time WebSocket rooms.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

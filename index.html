@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffd41e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Word Strike — 5×5 Drop &amp; Strike Word Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Lilita+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- Animated bubbly yellow background accents -->
+  <div class="bg-bubbles" aria-hidden="true">
+    <span class="bubble b1"></span>
+    <span class="bubble b2"></span>
+    <span class="bubble b3"></span>
+    <span class="bubble b4"></span>
+    <span class="bubble b5"></span>
+    <span class="bubble b6"></span>
+    <span class="bubble b7"></span>
+    <span class="bubble b8"></span>
+    <span class="sparkle s1">✦</span>
+    <span class="sparkle s2">★</span>
+    <span class="sparkle s3">✦</span>
+    <span class="sparkle s4">★</span>
+    <span class="sparkle s5">✦</span>
+  </div>
+
+  <!-- Confetti & FX canvas overlay -->
+  <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+
+  <!-- Combo callout overlay -->
+  <div id="calloutBanner" class="callout-banner" aria-live="polite"></div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- =========================================================
+       SCREEN 1: HOME / LOBBY
+       ========================================================= -->
+  <main id="lobbyScreen" class="screen lobby-screen active">
+    <div class="top-corner-actions">
+      <button id="soundToggleLobby" class="icon-badge-btn" title="Toggle Sound" aria-label="Toggle Sound">
+        <span class="icon-glyph">🔊</span>
+      </button>
+      <button id="howToBtnLobby" class="icon-badge-btn" title="How to Play" aria-label="How to Play">
+        <span class="icon-glyph">?</span>
+      </button>
+      <button id="settingsBtnLobby" class="icon-badge-btn" title="Settings" aria-label="Settings">
+        <span class="icon-glyph">⚙</span>
+      </button>
+    </div>
+
+    <div class="lobby-card glass-panel">
+      <!-- Wavy ribbon header -->
+      <div class="ribbon-banner ribbon-violet lobby-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="bolt-icon">⚡</span>
+          <span class="ribbon-text">WORD STRIKE</span>
+          <span class="bolt-icon">⚡</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+
+      <!-- Animated floating preview tiles -->
+      <div class="hero-tiles" aria-hidden="true">
+        <span class="mini-tile t-y">W</span>
+        <span class="mini-tile t-v">O</span>
+        <span class="mini-tile t-y">R</span>
+        <span class="mini-tile t-v">D</span>
+        <span class="mini-tile t-gap"></span>
+        <span class="mini-tile t-v">S</span>
+        <span class="mini-tile t-y">T</span>
+        <span class="mini-tile t-v">R</span>
+        <span class="mini-tile t-y">I</span>
+        <span class="mini-tile t-v">K</span>
+        <span class="mini-tile t-y">E</span>
+      </div>
+
+      <p class="lobby-tagline">Drop letters on the 5×5 grid &bull; Strike scattered words to score!</p>
+
+      <!-- Setup Grid -->
+      <div class="setup-section">
+        <div class="setup-label">PLAY MODE</div>
+        <div class="segmented-row" id="opponentTypeGroup">
+          <button type="button" class="pill-choice active" data-value="local">👥 Pass &amp; Play</button>
+          <button type="button" class="pill-choice" data-value="ai">🤖 vs AI Bot</button>
+          <button type="button" class="pill-choice" data-value="online">🌐 Online Room</button>
+        </div>
+      </div>
+
+      <!-- Player count / AI difficulty / Online panel -->
+      <div id="localSetupOptions" class="setup-section">
+        <div class="setup-label">PLAYERS</div>
+        <div class="segmented-row" id="playerCountGroup">
+          <button type="button" class="pill-choice active" data-value="2">2 Players</button>
+          <button type="button" class="pill-choice" data-value="3">3 Players</button>
+          <button type="button" class="pill-choice" data-value="4">4 Players</button>
+        </div>
+        <div class="player-names-grid" id="playerNamesGrid"></div>
+      </div>
+
+      <div id="aiSetupOptions" class="setup-section hidden">
+        <div class="setup-label">AI DIFFICULTY</div>
+        <div class="segmented-row" id="aiDiffGroup">
+          <button type="button" class="pill-choice" data-value="easy">Chill</button>
+          <button type="button" class="pill-choice active" data-value="medium">Clever</button>
+          <button type="button" class="pill-choice" data-value="hard">Master</button>
+        </div>
+        <div class="single-name-row">
+          <label class="name-chip">
+            <span class="chip-dot p1"></span>
+            <input type="text" id="soloPlayerName" maxlength="12" value="Player 1" placeholder="Your name" />
+          </label>
+        </div>
+      </div>
+
+      <div id="onlineSetupOptions" class="setup-section hidden">
+        <div class="online-status-bar" id="onlineStatusBar">
+          <span class="status-dot"></span>
+          <span id="onlineStatusText">Connect to create or join a live room</span>
+        </div>
+        <div class="single-name-row">
+          <label class="name-chip">
+            <span class="chip-dot p1"></span>
+            <input type="text" id="onlinePlayerName" maxlength="12" value="Player" placeholder="Your nickname" />
+          </label>
+        </div>
+        <div class="online-actions-row">
+          <button type="button" id="createRoomBtn" class="btn btn-yellow btn-sm">✨ CREATE ROOM</button>
+          <div class="join-box">
+            <input type="text" id="roomCodeInput" maxlength="4" placeholder="CODE" aria-label="Room code" />
+            <button type="button" id="joinRoomBtn" class="btn btn-violet btn-sm">JOIN</button>
+          </div>
+        </div>
+        <p class="online-tip">Tip: Run <code>node server.js</code> and open <code>http://localhost:3000</code> in multiple tabs or devices on the same network.</p>
+      </div>
+
+      <!-- Win Condition: Timed vs Points -->
+      <div class="setup-section">
+        <div class="setup-label">GAME RULE</div>
+        <div class="segmented-row" id="gameRuleGroup">
+          <button type="button" class="pill-choice active" data-value="points">🏆 Points Goal</button>
+          <button type="button" class="pill-choice" data-value="timed">⏱ Timed Match</button>
+        </div>
+        <div class="sub-options-row" id="pointsOptionsRow">
+          <button type="button" class="mini-choice" data-value="15">15 pts</button>
+          <button type="button" class="mini-choice active" data-value="25">25 pts</button>
+          <button type="button" class="mini-choice" data-value="40">40 pts</button>
+          <button type="button" class="mini-choice" data-value="60">60 pts</button>
+        </div>
+        <div class="sub-options-row hidden" id="timedOptionsRow">
+          <button type="button" class="mini-choice" data-value="60">1 min</button>
+          <button type="button" class="mini-choice active" data-value="120">2 min</button>
+          <button type="button" class="mini-choice" data-value="180">3 min</button>
+          <button type="button" class="mini-choice" data-value="300">5 min</button>
+        </div>
+      </div>
+
+      <!-- Quick toggles -->
+      <div class="lobby-toggles">
+        <label class="toggle-chip">
+          <input type="checkbox" id="powerupsToggle" checked />
+          <span class="toggle-pill">⚡ Power-Ups</span>
+        </label>
+        <label class="toggle-chip">
+          <input type="checkbox" id="starterLettersToggle" checked />
+          <span class="toggle-pill">🎲 4 Starter Letters</span>
+        </label>
+      </div>
+
+      <button type="button" id="startGameBtn" class="btn btn-yellow btn-lg btn-pulse">
+        ⚡ PLAY NOW
+      </button>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       SCREEN 2: ONLINE WAITING ROOM
+       ========================================================= -->
+  <section id="waitingRoomScreen" class="screen lobby-screen">
+    <div class="lobby-card glass-panel waiting-card">
+      <div class="ribbon-banner ribbon-yellow lobby-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text dark">ROOM READY</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+
+      <div class="room-code-display">
+        <span class="room-code-label">SHARE ROOM CODE</span>
+        <div class="room-code-row">
+          <span id="displayRoomCode" class="room-code-value">----</span>
+          <button type="button" id="copyCodeBtn" class="btn btn-violet btn-xs">COPY</button>
+        </div>
+        <button type="button" id="shareInviteBtn" class="btn btn-yellow btn-xs share-invite-btn">🔗 COPY INVITE LINK</button>
+      </div>
+
+      <div id="waitingPlayersList" class="waiting-players"></div>
+
+      <div class="waiting-rule-summary" id="waitingRuleSummary"></div>
+
+      <div class="waiting-actions">
+        <button type="button" id="leaveRoomBtn" class="btn btn-violet btn-md">LEAVE</button>
+        <button type="button" id="startOnlineGameBtn" class="btn btn-yellow btn-md">⚡ START MATCH</button>
+      </div>
+      <p id="waitingHint" class="waiting-hint">Waiting for players to join...</p>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       SCREEN 3: ACTIVE GAME BOARD
+       ========================================================= -->
+  <main id="gameScreen" class="screen game-screen">
+    <!-- Top HUD Bar -->
+    <header class="game-hud">
+      <div class="hud-left">
+        <button type="button" id="homeBtnGame" class="btn btn-violet btn-xs hud-btn" title="Home">🏠<span class="hud-label"> HOME</span></button>
+        <div class="brand-chip">
+          <span>⚡</span> WORD STRIKE
+        </div>
+        <div id="liveRoomBadge" class="live-room-badge hidden" title="Connected to online room">
+          <span class="live-dot"></span>
+          <span id="liveRoomCodeText">----</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="goal-pill" id="goalPill">
+          <span class="goal-icon" id="goalIcon">🏆</span>
+          <span class="goal-text" id="goalText">First to 25 pts</span>
+        </div>
+        <div class="turn-timer-pill hidden" id="turnTimerPill">
+          <span>⏳</span>
+          <span id="turnTimerValue">20s</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button type="button" id="shopBtnGame" class="btn btn-yellow btn-xs hud-btn" title="Power-Up Shop">
+          🪙 <span id="hudCoinsValue">0</span><span class="hud-label"> SHOP</span>
+        </button>
+        <button type="button" id="soundToggleGame" class="icon-badge-btn small" title="Toggle Sound" aria-label="Toggle Sound">
+          <span class="icon-glyph">🔊</span>
+        </button>
+        <button type="button" id="pauseBtnGame" class="icon-badge-btn small" title="Pause" aria-label="Pause">
+          <span class="icon-glyph">❚❚</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Play Area (3-column on desktop, stacked on mobile) -->
+    <div class="game-layout">
+      <!-- Left Rail: Player Scoreboard -->
+      <aside class="side-rail left-rail">
+        <div class="panel-mini players-panel">
+          <div class="panel-mini-title">
+            <span>👑</span> PLAYERS
+          </div>
+          <div id="scoreboardList" class="scoreboard-list"></div>
+        </div>
+
+        <!-- Mini Turn Indicator -->
+        <div class="panel-mini hint-panel">
+          <div class="panel-mini-title">
+            <span>💡</span> HOW TO PLAY
+          </div>
+          <ul class="quick-tips">
+            <li>Tap an <strong>empty tile</strong> to <strong>DROP</strong> a letter.</li>
+            <li>Tap <strong>filled tiles</strong> in order to form a word.</li>
+            <li>Hit <strong>STRIKE!</strong> to score <strong>1 pt / letter</strong>!</li>
+          </ul>
+        </div>
+      </aside>
+
+      <!-- Center Arena: Turn Banner + 5x5 Board + Word Builder + Action Bar -->
+      <section class="board-arena">
+        <div class="turn-banner" id="turnBanner">
+          <span class="turn-avatar" id="turnAvatar">P1</span>
+          <div class="turn-info">
+            <div class="turn-headline" id="turnHeadline">Player 1's Turn</div>
+            <div class="turn-sub" id="turnSub">Drop a letter or strike a scattered word!</div>
+          </div>
+          <div class="letters-count-badge" id="lettersCountBadge">0/25</div>
+        </div>
+
+        <!-- Power-up active banner -->
+        <div id="powerupActiveBanner" class="powerup-active-banner hidden">
+          <span id="powerupActiveText">💣 Tap any tile to BLAST it away!</span>
+          <button type="button" id="cancelPowerupBtn" class="btn btn-yellow btn-xs">CANCEL</button>
+        </div>
+
+        <!-- The 5x5 Glossy Grid Wrapper -->
+        <div class="board-shell" id="boardShell">
+          <!-- SVG overlay for glowing lightning arcs connecting selected strike letters -->
+          <svg id="strikeSvg" class="strike-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div id="gameGrid" class="game-grid" role="grid" aria-label="Word Strike 5 by 5 grid"></div>
+        </div>
+
+        <!-- Live Word Builder Bar -->
+        <div class="word-bar" id="wordBar">
+          <div class="word-letters-preview" id="wordLettersPreview">
+            <span class="word-placeholder">Tap scattered letters to build a word...</span>
+          </div>
+          <div class="word-status-chip" id="wordStatusChip"></div>
+        </div>
+
+        <!-- Primary Action Buttons -->
+        <div class="action-bar">
+          <button type="button" id="clearSelectionBtn" class="btn btn-violet btn-md" disabled>
+            ✖ CLEAR
+          </button>
+          <button type="button" id="strikeBtn" class="btn btn-yellow btn-lg strike-main-btn" disabled>
+            ⚡ STRIKE!
+          </button>
+          <button type="button" id="passTurnBtn" class="btn btn-violet btn-md" title="Skip your turn">
+            ⏭ PASS
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Rail: Power-Ups & Word Log -->
+      <aside class="side-rail right-rail">
+        <div class="panel-mini powerups-panel" id="powerupsPanel">
+          <div class="panel-mini-title">
+            <span>🚀</span> POWER-UPS
+          </div>
+          <div class="powerup-quick-grid">
+            <button type="button" class="pu-btn" id="puHintBtn" data-pu="hint" title="Magnet Hint: Highlight a valid word">
+              <span class="pu-icon">🧲</span>
+              <span class="pu-name">Hint</span>
+              <span class="pu-count" id="puHintCount">1</span>
+            </button>
+            <button type="button" class="pu-btn" id="puBombBtn" data-pu="bomb" title="Bomb: Remove 1 tile from the grid">
+              <span class="pu-icon">💣</span>
+              <span class="pu-name">Bomb</span>
+              <span class="pu-count" id="puBombCount">1</span>
+            </button>
+            <button type="button" class="pu-btn" id="puSwapBtn" data-pu="swap" title="Rocket Swap: Change any tile's letter">
+              <span class="pu-icon">🚀</span>
+              <span class="pu-name">Swap</span>
+              <span class="pu-count" id="puSwapCount">1</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-mini log-panel" id="logPanel">
+          <button type="button" class="panel-mini-title log-toggle-btn" id="logToggleBtn" aria-expanded="true">
+            <span>📜</span> STRUCK WORDS <span id="logCountBadge" class="log-count-badge">0</span>
+            <span class="log-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="wordLog" class="word-log">
+            <div class="log-empty">No strikes yet! Drop letters &amp; be the first!</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       MODAL: LETTER DROP PICKER
+       ========================================================= -->
+  <div id="letterPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="letterPickerTitle">
+    <div class="modal-card picker-card glass-panel">
+      <button type="button" class="modal-close-btn" id="closePickerBtn" aria-label="Close">×</button>
+      <div class="ribbon-banner ribbon-yellow modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text dark" id="letterPickerTitle">DROP A LETTER</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+      <p class="picker-sub" id="letterPickerSub">Tap a letter or press A–Z on your keyboard!</p>
+      <div class="letter-keyboard" id="letterKeyboard"></div>
+      <div class="picker-footer">
+        <button type="button" id="randomLetterBtn" class="btn btn-violet btn-sm">🎲 RANDOM</button>
+        <button type="button" id="vowelLetterBtn" class="btn btn-yellow btn-sm">✨ VOWEL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: POWER-UP SHOP (inspired by reference Shop panel!)
+       ========================================================= -->
+  <div id="shopModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+    <div class="modal-card shop-card glass-panel">
+      <button type="button" class="modal-close-btn" id="closeShopBtn" aria-label="Close">×</button>
+      <div class="ribbon-banner ribbon-violet modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text" id="shopTitle">SHOP</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+
+      <div class="shop-balance">
+        <span class="coin-pill">🪙 <span id="shopCoinsValue">0</span></span>
+        <span class="shop-owner" id="shopOwnerLabel">Player 1's Coins</span>
+      </div>
+
+      <div class="shop-items">
+        <div class="shop-item">
+          <div class="shop-item-icon">🧲</div>
+          <div class="shop-item-info">
+            <div class="shop-item-name">Magnet Hint</div>
+            <div class="shop-item-desc">Reveals a valid word on the grid</div>
+          </div>
+          <button type="button" class="btn btn-violet btn-sm buy-btn" data-buy="hint">🪙 4</button>
+        </div>
+
+        <div class="shop-item">
+          <div class="shop-item-icon">💣</div>
+          <div class="shop-item-info">
+            <div class="shop-item-name">Bomb Blast</div>
+            <div class="shop-item-desc">Removes any 1 tile from the grid</div>
+          </div>
+          <button type="button" class="btn btn-violet btn-sm buy-btn" data-buy="bomb">🪙 5</button>
+        </div>
+
+        <div class="shop-item">
+          <div class="shop-item-icon">🚀</div>
+          <div class="shop-item-info">
+            <div class="shop-item-name">Rocket Swap</div>
+            <div class="shop-item-desc">Transforms any tile into a new letter</div>
+          </div>
+          <button type="button" class="btn btn-violet btn-sm buy-btn" data-buy="swap">🪙 5</button>
+        </div>
+      </div>
+
+      <p class="shop-tip">Earn <strong>+2 coins</strong> for every letter in a struck word!</p>
+      <button type="button" id="shopDoneBtn" class="btn btn-yellow btn-md">BACK TO GAME</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: GAME OVER / VICTORY (inspired by Level Complete!)
+       ========================================================= -->
+  <div id="victoryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
+    <div class="modal-card victory-card glass-panel">
+      <div class="ribbon-banner ribbon-yellow modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text dark" id="victoryTitle">MATCH COMPLETE!</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+
+      <!-- Plump animated stars like the reference image -->
+      <div class="victory-stars" id="victoryStars">
+        <svg class="star-svg side" viewBox="0 0 64 64"><path d="M32 4l8.8 18.2L60 25l-14 13.7L49.5 58 32 48.6 14.5 58 18 38.7 4 25l19.2-2.8z"/></svg>
+        <svg class="star-svg center" viewBox="0 0 64 64"><path d="M32 4l8.8 18.2L60 25l-14 13.7L49.5 58 32 48.6 14.5 58 18 38.7 4 25l19.2-2.8z"/></svg>
+        <svg class="star-svg side" viewBox="0 0 64 64"><path d="M32 4l8.8 18.2L60 25l-14 13.7L49.5 58 32 48.6 14.5 58 18 38.7 4 25l19.2-2.8z"/></svg>
+      </div>
+
+      <div class="winner-banner" id="winnerBanner">🏆 Player 1 Wins!</div>
+
+      <div class="victory-stats-row">
+        <div class="stat-pill">
+          <span class="stat-label">BEST WORD</span>
+          <span class="stat-val" id="statBestWord">—</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">TOTAL STRIKES</span>
+          <span class="stat-val" id="statTotalStrikes">0</span>
+        </div>
+      </div>
+
+      <div class="victory-standings" id="victoryStandings"></div>
+
+      <div class="victory-actions">
+        <button type="button" id="victoryHomeBtn" class="btn btn-violet btn-md">HOME</button>
+        <button type="button" id="victoryReplayBtn" class="btn btn-yellow btn-md">🔄 REPLAY</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: HOW TO PLAY
+       ========================================================= -->
+  <div id="howToModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="howToTitle">
+    <div class="modal-card info-card glass-panel">
+      <button type="button" class="modal-close-btn" id="closeHowToBtn" aria-label="Close">×</button>
+      <div class="ribbon-banner ribbon-violet modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text" id="howToTitle">HOW TO PLAY</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+      <div class="rules-list">
+        <div class="rule-row">
+          <span class="rule-num">1</span>
+          <div><strong>5×5 Open Grid:</strong> Players take turns on a shared 5×5 board.</div>
+        </div>
+        <div class="rule-row">
+          <span class="rule-num">2</span>
+          <div><strong>Drop a Letter:</strong> Click any empty tile and drop any letter A–Z (or press a key on your keyboard!).</div>
+        </div>
+        <div class="rule-row">
+          <span class="rule-num">3</span>
+          <div><strong>Strike a Word:</strong> On your turn, instead of dropping, select any <strong>scattered letters</strong> in order to spell a valid word and click <strong>STRIKE!</strong></div>
+        </div>
+        <div class="rule-row">
+          <span class="rule-num">4</span>
+          <div><strong>Score Points:</strong> Earn <strong>1 point per letter</strong>! A 3-letter word = <strong>3 pts</strong>, a 6-letter word = <strong>6 pts</strong>! Struck tiles vanish to open space.</div>
+        </div>
+        <div class="rule-row">
+          <span class="rule-num">5</span>
+          <div><strong>Modes &amp; Power-Ups:</strong> Play <strong>Points Goal</strong> or <strong>Timed Match</strong>, locally, vs AI, or in <strong>Online Rooms</strong>. Earn coins from strikes to buy Magnet Hints, Bombs &amp; Swaps!</div>
+        </div>
+      </div>
+      <button type="button" id="gotItBtn" class="btn btn-yellow btn-md">GOT IT!</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: SETTINGS
+       ========================================================= -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card info-card glass-panel">
+      <button type="button" class="modal-close-btn" id="closeSettingsBtn" aria-label="Close">×</button>
+      <div class="ribbon-banner ribbon-violet modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text" id="settingsTitle">SETTINGS</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+      <div class="settings-list">
+        <div class="setting-row">
+          <div>
+            <div class="setting-name">Sound Effects</div>
+            <div class="setting-desc">Cartoon pops, zaps &amp; victory chimes</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingSound" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name">Turn Timer</div>
+            <div class="setting-desc">Keep turns snappy (0 = off)</div>
+          </div>
+          <select id="settingTurnTimer" class="styled-select">
+            <option value="0" selected>Off</option>
+            <option value="15">15 sec</option>
+            <option value="20">20 sec</option>
+            <option value="30">30 sec</option>
+            <option value="45">45 sec</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name">Minimum Word Length</div>
+            <div class="setting-desc">Letters required to strike</div>
+          </div>
+          <select id="settingMinWordLen" class="styled-select">
+            <option value="2">2 letters</option>
+            <option value="3" selected>3 letters</option>
+            <option value="4">4 letters</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name">Allow Duplicate Words</div>
+            <div class="setting-desc">Permit striking the same word again</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingAllowDuplicates" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name">House Rules (Any Word)</div>
+            <div class="setting-desc">Skip dictionary check if playing custom words</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingHouseRules" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+      <button type="button" id="saveSettingsBtn" class="btn btn-yellow btn-md">SAVE</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: PAUSE
+       ========================================================= -->
+  <div id="pauseModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="modal-card pause-card glass-panel">
+      <button type="button" class="modal-close-btn" id="closePauseBtn" aria-label="Close">×</button>
+      <div class="ribbon-banner ribbon-violet modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text" id="pauseTitle">PAUSED</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+      <div class="pause-actions">
+        <button type="button" id="resumeBtn" class="btn btn-yellow btn-md">▶ RESUME</button>
+        <button type="button" id="pauseHowToBtn" class="btn btn-violet btn-md">? HOW TO PLAY</button>
+        <button type="button" id="pauseSettingsBtn" class="btn btn-violet btn-md">⚙ SETTINGS</button>
+        <button type="button" id="pauseRestartBtn" class="btn btn-violet btn-md">🔄 RESTART</button>
+        <button type="button" id="pauseHomeBtn" class="btn btn-violet btn-md">🏠 HOME</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="js/dictionary.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/effects.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

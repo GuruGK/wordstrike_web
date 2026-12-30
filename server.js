@@ -1,0 +1,433 @@
+/**
+ * WORD STRIKE — Zero-Dependency Node.js Static + WebSocket Server
+ * Serves the browser game AND powers real-time Online Multiplayer Rooms!
+ *
+ * Run:  node server.js
+ * Open: http://localhost:3000
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const ROOT = __dirname;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon'
+};
+
+// Track connected WebSocket clients for heartbeat keepalive
+const clients = new Set();
+
+// In-memory rooms: Map<code, { code, hostId, config, started, players: Array<{id, name, ws}> }>
+const rooms = new Map();
+let nextClientId = 1;
+
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return rooms.has(code) ? makeRoomCode() : code;
+}
+
+function createStarterGrid(enabled) {
+  const grid = Array(25).fill(null);
+  if (!enabled) return grid;
+  const vowels = 'AEIOU';
+  const consA = 'RSTLNCDPM';
+  const consB = 'TSNRGBHFK';
+  const letters = [
+    vowels[Math.floor(Math.random() * vowels.length)],
+    vowels[Math.floor(Math.random() * vowels.length)],
+    consA[Math.floor(Math.random() * consA.length)],
+    consB[Math.floor(Math.random() * consB.length)]
+  ];
+  const indices = Array.from({ length: 25 }, (_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  letters.forEach((ch, idx) => { grid[indices[idx]] = ch; });
+  return grid;
+}
+
+/* ---------------- Minimal RFC 6455 WebSocket Helpers ---------------- */
+function encodeWsText(str) {
+  const payload = Buffer.from(str, 'utf8');
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x81; // FIN + text frame
+    header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+function sendJson(client, obj) {
+  if (!client || client.closed || !client.socket.writable) return;
+  try {
+    client.socket.write(encodeWsText(JSON.stringify(obj)));
+  } catch (_) {}
+}
+
+function broadcastRoom(room, obj) {
+  room.players.forEach(p => sendJson(p.client, obj));
+}
+
+function roomPlayerList(room) {
+  return room.players.map(p => ({
+    id: p.id,
+    name: p.name,
+    isHost: p.id === room.hostId
+  }));
+}
+
+function removeClientFromRoom(client) {
+  if (!client.roomCode) return;
+  const room = rooms.get(client.roomCode);
+  client.roomCode = null;
+  if (!room) return;
+  room.players = room.players.filter(p => p.id !== client.id);
+  if (room.players.length === 0) {
+    rooms.delete(room.code);
+    return;
+  }
+  if (room.hostId === client.id) {
+    room.hostId = room.players[0].id;
+  }
+  if (room.currentTurnIdx >= room.players.length) {
+    room.currentTurnIdx = 0;
+  }
+  broadcastRoom(room, {
+    type: 'room_update',
+    code: room.code,
+    hostId: room.hostId,
+    config: room.config,
+    players: roomPlayerList(room)
+  });
+}
+
+function handleMessage(client, rawText) {
+  let msg;
+  try {
+    msg = JSON.parse(rawText);
+  } catch (_) {
+    return;
+  }
+
+  switch (msg.type) {
+    case 'create_room': {
+      removeClientFromRoom(client);
+      const code = makeRoomCode();
+      const name = String(msg.name || 'Player').slice(0, 12);
+      const room = {
+        code,
+        hostId: client.id,
+        config: msg.config || {
+          gameRule: 'points',
+          targetPoints: 25,
+          timedSeconds: 120,
+          powerups: true,
+          starterLetters: true,
+          turnTimer: 0,
+          minWordLen: 3,
+          allowDuplicates: true,
+          houseRules: false
+        },
+        started: false,
+        currentTurnIdx: 0,
+        players: [{ id: client.id, name, client }]
+      };
+      rooms.set(code, room);
+      client.roomCode = code;
+      sendJson(client, {
+        type: 'room_joined',
+        code,
+        hostId: room.hostId,
+        config: room.config,
+        players: roomPlayerList(room)
+      });
+      break;
+    }
+
+    case 'join_room': {
+      const code = String(msg.code || '').toUpperCase().trim();
+      const room = rooms.get(code);
+      if (!room) {
+        sendJson(client, { type: 'error_msg', message: `Room "${code}" not found!` });
+        return;
+      }
+      if (room.started) {
+        sendJson(client, { type: 'error_msg', message: 'Match already in progress!' });
+        return;
+      }
+      if (room.players.length >= 4) {
+        sendJson(client, { type: 'error_msg', message: 'Room is full (max 4 players)!' });
+        return;
+      }
+      removeClientFromRoom(client);
+      const name = String(msg.name || 'Player').slice(0, 12);
+      room.players.push({ id: client.id, name, client });
+      client.roomCode = code;
+
+      sendJson(client, {
+        type: 'room_joined',
+        code,
+        hostId: room.hostId,
+        config: room.config,
+        players: roomPlayerList(room)
+      });
+      room.players.forEach(p => {
+        if (p.id !== client.id) {
+          sendJson(p.client, {
+            type: 'room_update',
+            code,
+            hostId: room.hostId,
+            config: room.config,
+            players: roomPlayerList(room)
+          });
+        }
+      });
+      break;
+    }
+
+    case 'leave_room': {
+      removeClientFromRoom(client);
+      break;
+    }
+
+    case 'start_game':
+    case 'rematch': {
+      const room = rooms.get(client.roomCode);
+      if (!room) return;
+      if (msg.type === 'start_game' && room.hostId !== client.id) return;
+      if (room.players.length < 2) {
+        sendJson(client, { type: 'error_msg', message: 'Need at least 2 players to start!' });
+        return;
+      }
+      room.started = true;
+      room.currentTurnIdx = 0;
+      const grid = createStarterGrid(Boolean(room.config.starterLetters));
+      broadcastRoom(room, {
+        type: 'game_started',
+        code: room.code,
+        config: room.config,
+        players: roomPlayerList(room),
+        grid
+      });
+      break;
+    }
+
+    case 'game_action': {
+      const room = rooms.get(client.roomCode);
+      if (!room || !room.started || !msg.action) return;
+      const actorIdx = room.players.findIndex(p => p.id === client.id);
+      if (actorIdx === -1) return;
+
+      // Guard turn-based actions so players cannot accidentally desync turn order
+      const actionType = msg.action.type;
+      if (actorIdx !== room.currentTurnIdx) {
+        sendJson(client, { type: 'error_msg', message: 'Not your turn!' });
+        return;
+      }
+
+      if (actionType === 'drop' || actionType === 'strike' || actionType === 'pass') {
+        room.currentTurnIdx = (room.currentTurnIdx + 1) % room.players.length;
+      }
+
+      broadcastRoom(room, {
+        type: 'game_action',
+        playerId: client.id,
+        action: msg.action
+      });
+      break;
+    }
+  }
+}
+
+/* ---------------- HTTP Server (Static Files + Health Check) ---------------- */
+const server = http.createServer((req, res) => {
+  const urlPath = (req.url || '/').split('?')[0];
+
+  if (urlPath === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      status: 'ok',
+      rooms: rooms.size,
+      players: clients.size,
+      uptime: Math.floor(process.uptime())
+    }));
+    return;
+  }
+
+  let filePath = path.join(ROOT, urlPath === '/' ? 'index.html' : urlPath);
+  const resolved = path.resolve(filePath);
+  if (!resolved.startsWith(ROOT)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  fs.readFile(resolved, (err, content) => {
+    if (err) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    res.end(content);
+  });
+});
+
+/* ---------------- WebSocket Upgrade Handler ---------------- */
+server.on('upgrade', (req, socket) => {
+  const urlPath = (req.url || '').split('?')[0];
+  if (urlPath !== '/ws') {
+    socket.destroy();
+    return;
+  }
+  const key = req.headers['sec-websocket-key'];
+  if (!key) {
+    socket.destroy();
+    return;
+  }
+  const accept = crypto
+    .createHash('sha1')
+    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+
+  socket.write([
+    'HTTP/1.1 101 Switching Protocols',
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Accept: ${accept}`,
+    '', ''
+  ].join('\r\n'));
+
+  const client = {
+    id: `u${nextClientId++}`,
+    socket,
+    roomCode: null,
+    closed: false,
+    alive: true
+  };
+  clients.add(client);
+
+  sendJson(client, { type: 'welcome', playerId: client.id });
+
+  let buf = Buffer.alloc(0);
+  socket.on('data', (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    while (buf.length >= 2) {
+      const b0 = buf[0];
+      const b1 = buf[1];
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let payloadLen = b1 & 0x7f;
+      let offset = 2;
+
+      if (payloadLen === 126) {
+        if (buf.length < 4) return;
+        payloadLen = buf.readUInt16BE(2);
+        offset = 4;
+      } else if (payloadLen === 127) {
+        if (buf.length < 10) return;
+        payloadLen = Number(buf.readBigUInt64BE(2));
+        offset = 10;
+      }
+
+      const maskLen = masked ? 4 : 0;
+      if (buf.length < offset + maskLen + payloadLen) return;
+
+      const mask = masked ? buf.subarray(offset, offset + 4) : null;
+      offset += maskLen;
+      const payload = Buffer.from(buf.subarray(offset, offset + payloadLen));
+      buf = buf.subarray(offset + payloadLen);
+
+      if (masked && mask) {
+        for (let i = 0; i < payload.length; i++) {
+          payload[i] ^= mask[i % 4];
+        }
+      }
+
+      if (opcode === 0x08) {
+        // Close frame
+        client.closed = true;
+        clients.delete(client);
+        removeClientFromRoom(client);
+        socket.end();
+        return;
+      } else if (opcode === 0x09) {
+        // Ping -> Pong
+        client.alive = true;
+        const pong = Buffer.concat([Buffer.from([0x8a, payload.length]), payload]);
+        if (socket.writable) socket.write(pong);
+      } else if (opcode === 0x0a) {
+        // Pong response
+        client.alive = true;
+      } else if (opcode === 0x01) {
+        client.alive = true;
+        handleMessage(client, payload.toString('utf8'));
+      }
+    }
+  });
+
+  const onClose = () => {
+    if (client.closed) return;
+    client.closed = true;
+    clients.delete(client);
+    removeClientFromRoom(client);
+  };
+  socket.on('close', onClose);
+  socket.on('error', onClose);
+});
+
+// Keep WebSocket connections alive across cloud proxies (Render, Railway, Fly, Nginx)
+const heartbeat = setInterval(() => {
+  for (const client of clients) {
+    if (!client.alive) {
+      client.closed = true;
+      clients.delete(client);
+      removeClientFromRoom(client);
+      try { client.socket.destroy(); } catch (_) {}
+      continue;
+    }
+    client.alive = false;
+    try {
+      if (client.socket.writable) {
+        client.socket.write(Buffer.from([0x89, 0x00])); // Ping frame
+      }
+    } catch (_) {}
+  }
+}, 25000);
+heartbeat.unref();
+
+server.listen(PORT, HOST, () => {
+  console.log(`\n⚡ Word Strike server running at http://${HOST}:${PORT}`);
+  console.log(`   Health check: /health | WebSocket: /ws\n`);
+});
