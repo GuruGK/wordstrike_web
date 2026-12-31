@@ -272,7 +272,7 @@ function handleMessage(client, rawText) {
         sendJson(client, { type: 'error_msg', message: 'Match already in progress!' });
         return;
       }
-      const maxPlayers = room.config.gameRule === 'mixit' ? 8 : 4;
+      const maxPlayers = 10;
       if (room.players.length >= maxPlayers) {
         sendJson(client, { type: 'error_msg', message: `Room is full (max ${maxPlayers} players)!` });
         return;
