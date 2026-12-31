@@ -152,12 +152,13 @@
         <p class="online-tip">Tip: Run <code>node server.js</code> and open <code>http://localhost:3000</code> in multiple tabs or devices on the same network.</p>
       </div>
 
-      <!-- Win Condition: Timed vs Points -->
+      <!-- Win Condition: Points vs Timed vs Mix It -->
       <div class="setup-section">
         <div class="setup-label">GAME RULE</div>
         <div class="segmented-row" id="gameRuleGroup">
           <button type="button" class="pill-choice active" data-value="points">🏆 Points Goal</button>
           <button type="button" class="pill-choice" data-value="timed">⏱ Timed Match</button>
+          <button type="button" class="pill-choice" data-value="mixit">🔀 Mix It!</button>
         </div>
         <div class="sub-options-row" id="pointsOptionsRow">
           <button type="button" class="mini-choice" data-value="15">15 pts</button>
@@ -170,6 +171,12 @@
           <button type="button" class="mini-choice active" data-value="120">2 min</button>
           <button type="button" class="mini-choice" data-value="180">3 min</button>
           <button type="button" class="mini-choice" data-value="300">5 min</button>
+        </div>
+        <div class="sub-options-row hidden" id="mixitOptionsRow">
+          <button type="button" class="mini-choice" data-value="5">5 Rounds</button>
+          <button type="button" class="mini-choice active" data-value="10">10 Rounds</button>
+          <button type="button" class="mini-choice" data-value="15">15 Rounds</button>
+          <div class="mixit-mode-note" id="mixitModeNote">Hide a secret word in 25 mixed letters • Others race 60s to find it! (+1 pt / round, up to 8 online)</div>
         </div>
       </div>
 
@@ -312,6 +319,44 @@
           <!-- SVG overlay for glowing lightning arcs connecting selected strike letters -->
           <svg id="strikeSvg" class="strike-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
           <div id="gameGrid" class="game-grid" role="grid" aria-label="Word Strike 5 by 5 grid"></div>
+
+          <!-- Mix It! Round Overlay (Secret Word Picker / Waiting / Round Result) -->
+          <div id="mixitOverlay" class="mixit-overlay hidden">
+            <div class="mixit-panel" id="mixitSetterPanel">
+              <div class="mixit-badge" id="mixitRoundBadge">ROUND 1 / 10</div>
+              <h3 class="mixit-title" id="mixitSetterTitle">Hide a Secret Word!</h3>
+              <p class="mixit-sub" id="mixitSetterSub">All 25 tiles will fill with random letters including your word.</p>
+              <div class="mixit-input-wrap">
+                <input type="text" id="mixitSecretInput" maxlength="16" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Type secret word..." />
+                <button type="button" id="mixitEyeBtn" class="mixit-eye-btn" title="Hide / Show word">👁</button>
+              </div>
+              <div class="mixit-tiles-preview" id="mixitTilesPreview"></div>
+              <div class="mixit-setter-actions">
+                <button type="button" id="mixitRandomWordBtn" class="btn btn-violet btn-sm">🎲 RANDOM WORD</button>
+                <button type="button" id="mixitSubmitBtn" class="btn btn-yellow btn-md">🔀 MIX &amp; HIDE!</button>
+              </div>
+            </div>
+
+            <div class="mixit-panel hidden" id="mixitWaitPanel">
+              <div class="mixit-badge" id="mixitWaitBadge">ROUND 1 / 10</div>
+              <div class="mixit-spinner">🔀</div>
+              <h3 class="mixit-title" id="mixitWaitTitle">Waiting for Player 1...</h3>
+              <p class="mixit-sub" id="mixitWaitSub">They are hiding a secret word in the 5×5 grid!</p>
+            </div>
+
+            <div class="mixit-panel hidden" id="mixitResultPanel">
+              <div class="mixit-badge" id="mixitResultBadge">ROUND RESULT</div>
+              <h3 class="mixit-title" id="mixitResultTitle">🏆 Found It!</h3>
+              <div class="mixit-revealed-word" id="mixitRevealedWord">STAR</div>
+              <p class="mixit-sub" id="mixitResultSub">Next round starting soon...</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mix It! Clue Strip (shown during active guessing!) -->
+        <div id="mixitClueBar" class="mixit-clue-bar hidden">
+          <span id="mixitClueText">🔍 Find the 4-letter word!</span>
+          <button type="button" id="mixitHintBtn" class="btn btn-yellow btn-xs hidden">💡 HINT</button>
         </div>
 
         <!-- Live Word Builder Bar -->

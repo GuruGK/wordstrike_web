@@ -27,9 +27,10 @@
     opponentType: 'local', // 'local' | 'ai' | 'online'
     playerCount: 2,
     aiDifficulty: 'medium',
-    gameRule: 'points', // 'points' | 'timed'
+    gameRule: 'points', // 'points' | 'timed' | 'mixit'
     targetPoints: 25,
     timedSeconds: 120,
+    mixitRounds: 10,
     powerups: true,
     starterLetters: true,
     names: [...DEFAULT_NAMES]
@@ -68,6 +69,30 @@
     gameRuleGroup: $('gameRuleGroup'),
     pointsOptionsRow: $('pointsOptionsRow'),
     timedOptionsRow: $('timedOptionsRow'),
+    mixitOptionsRow: $('mixitOptionsRow'),
+    mixitModeNote: $('mixitModeNote'),
+    mixitOverlay: $('mixitOverlay'),
+    mixitSetterPanel: $('mixitSetterPanel'),
+    mixitRoundBadge: $('mixitRoundBadge'),
+    mixitSetterTitle: $('mixitSetterTitle'),
+    mixitSetterSub: $('mixitSetterSub'),
+    mixitSecretInput: $('mixitSecretInput'),
+    mixitEyeBtn: $('mixitEyeBtn'),
+    mixitTilesPreview: $('mixitTilesPreview'),
+    mixitRandomWordBtn: $('mixitRandomWordBtn'),
+    mixitSubmitBtn: $('mixitSubmitBtn'),
+    mixitWaitPanel: $('mixitWaitPanel'),
+    mixitWaitBadge: $('mixitWaitBadge'),
+    mixitWaitTitle: $('mixitWaitTitle'),
+    mixitWaitSub: $('mixitWaitSub'),
+    mixitResultPanel: $('mixitResultPanel'),
+    mixitResultBadge: $('mixitResultBadge'),
+    mixitResultTitle: $('mixitResultTitle'),
+    mixitRevealedWord: $('mixitRevealedWord'),
+    mixitResultSub: $('mixitResultSub'),
+    mixitClueBar: $('mixitClueBar'),
+    mixitClueText: $('mixitClueText'),
+    mixitHintBtn: $('mixitHintBtn'),
     localSetupOptions: $('localSetupOptions'),
     aiSetupOptions: $('aiSetupOptions'),
     onlineSetupOptions: $('onlineSetupOptions'),
@@ -218,7 +243,9 @@
     const ruleLabel = els.gameRuleGroup?.previousElementSibling;
     setText(ruleLabel, t('gameRule'));
     els.gameRuleGroup?.querySelectorAll('button').forEach(b => {
-      b.textContent = b.dataset.value === 'points' ? t('rulePoints') : t('ruleTimed');
+      if (b.dataset.value === 'points') b.textContent = t('rulePoints');
+      else if (b.dataset.value === 'timed') b.textContent = t('ruleTimed');
+      else if (b.dataset.value === 'mixit') b.textContent = t('ruleMixit');
     });
     els.pointsOptionsRow?.querySelectorAll('button').forEach(b => {
       b.textContent = t('ptsUnit', Number(b.dataset.value));
@@ -226,6 +253,16 @@
     els.timedOptionsRow?.querySelectorAll('button').forEach(b => {
       b.textContent = t('minUnit', Math.round(Number(b.dataset.value) / 60));
     });
+    els.mixitOptionsRow?.querySelectorAll('button').forEach(b => {
+      b.textContent = t('roundsUnit', Number(b.dataset.value));
+    });
+    setText(els.mixitModeNote, t('mixitModeNote'));
+    setText(els.mixitSetterTitle, t('mixitHideTitle'));
+    setText(els.mixitSetterSub, t('mixitHideSub'));
+    if (els.mixitSecretInput) els.mixitSecretInput.placeholder = t('mixitPlaceholder');
+    setText(els.mixitRandomWordBtn, t('mixitRandomBtn'));
+    setText(els.mixitSubmitBtn, t('mixitSubmitBtn'));
+    setText(els.mixitHintBtn, t('mixitHintBtn'));
 
     setText(els.powerupsToggle?.nextElementSibling, t('powerupsToggle'));
     setText(els.starterLettersToggle?.nextElementSibling, t('starterToggle'));
@@ -489,7 +526,8 @@
       gameRule: lobby.gameRule,
       targetPoints: lobby.targetPoints,
       timedSeconds: lobby.timedSeconds,
-      powerups: lobby.powerups,
+      mixitRounds: lobby.mixitRounds,
+      powerups: lobby.gameRule === 'mixit' ? false : lobby.powerups,
       starterLetters: lobby.starterLetters,
       strikeAfterDrop: settings.strikeAfterDrop,
       turnTimer: settings.turnTimer,
@@ -578,6 +616,7 @@
       gameRule: config.gameRule,
       targetPoints: config.targetPoints,
       timedSeconds: config.timedSeconds,
+      mixitRounds: Number(config.mixitRounds || 10),
       remainingSeconds: config.timedSeconds,
       turnTimerMax: config.turnTimer || 0,
       turnRemaining: config.turnTimer || 0,
@@ -585,9 +624,18 @@
       allowDuplicates: config.allowDuplicates !== undefined ? config.allowDuplicates : true,
       houseRules: Boolean(config.houseRules),
       strikeAfterDrop: config.strikeAfterDrop !== undefined ? Boolean(config.strikeAfterDrop) : true,
-      powerupsEnabled: Boolean(config.powerups),
+      powerupsEnabled: config.gameRule === 'mixit' ? false : Boolean(config.powerups),
       starterLetters: Boolean(config.starterLetters),
-      grid: initialGrid ? [...initialGrid] : createStarterGrid(config.starterLetters, lang),
+      grid: initialGrid ? [...initialGrid] : (config.gameRule === 'mixit' ? Array(25).fill(null) : createStarterGrid(config.starterLetters, lang)),
+      // Mix It! state
+      mixRound: 0,
+      mixPhase: null, // 'pick' | 'guess' | 'result'
+      mixSetterId: null,
+      mixSetterName: '',
+      mixWordLen: 0,
+      mixSecretWord: null,
+      mixHintChar: null,
+      mixRoundTimer: 60,
       players: players.map((p, i) => ({
         id: p.id || `p${i}`,
         name: p.name || DEFAULT_NAMES[i],
@@ -615,10 +663,15 @@
     closeModal(els.shopModal);
     closeModal(els.letterPickerModal);
     showScreen(els.gameScreen);
+
+    // Build 5x5 grid DOM BEFORE applyLanguage() triggers renderAll()! (Fixes Tamil invisible grid bug)
+    buildGridDOM();
     applyLanguage(lang);
 
     els.powerupsPanel.classList.toggle('hidden', !state.powerupsEnabled);
     els.shopBtnGame.classList.toggle('hidden', !state.powerupsEnabled);
+    els.mixitOverlay?.classList.add('hidden');
+    els.mixitClueBar?.classList.add('hidden');
 
     if (state.mode === 'online') {
       els.liveRoomBadge.classList.remove('hidden');
@@ -635,8 +688,15 @@
       els.logToggleBtn.setAttribute('aria-expanded', 'true');
     }
 
-    buildGridDOM();
     renderAll();
+
+    if (state.gameRule === 'mixit') {
+      if (state.mode !== 'online') {
+        startMixItLocalRound(1);
+      }
+      return;
+    }
+
     startTimers();
 
     FX.callout(state.gameRule === 'timed' ? I18N.callout('startTimed') : I18N.callout('startPoints'));
@@ -654,7 +714,8 @@
       gameRule: lobby.gameRule,
       targetPoints: lobby.targetPoints,
       timedSeconds: lobby.timedSeconds,
-      powerups: lobby.powerups,
+      mixitRounds: lobby.mixitRounds,
+      powerups: lobby.gameRule === 'mixit' ? false : lobby.powerups,
       starterLetters: lobby.starterLetters,
       strikeAfterDrop: settings.strikeAfterDrop,
       turnTimer: settings.turnTimer,
@@ -691,6 +752,7 @@
     clearInterval(gameTimerHandle);
     clearInterval(turnTimerHandle);
     clearTimeout(aiTimerHandle);
+    stopMixItTimers();
     gameTimerHandle = null;
     turnTimerHandle = null;
     aiTimerHandle = null;
@@ -741,7 +803,13 @@
 
   function updateGoalPill() {
     if (!state) return;
-    if (state.gameRule === 'timed') {
+    if (state.gameRule === 'mixit') {
+      els.goalIcon.textContent = state.mixPhase === 'guess' ? '⏱' : '🔀';
+      els.goalText.textContent = state.mixPhase === 'guess'
+        ? `${formatTime(state.mixRoundTimer)} · R${state.mixRound}/${state.mixitRounds}`
+        : `R${Math.max(1, state.mixRound)}/${state.mixitRounds}`;
+      els.goalPill.classList.toggle('urgent', state.mixPhase === 'guess' && state.mixRoundTimer <= 10);
+    } else if (state.gameRule === 'timed') {
       els.goalIcon.textContent = '⏱';
       els.goalText.textContent = formatTime(state.remainingSeconds);
       els.goalPill.classList.toggle('urgent', state.remainingSeconds <= 15);
@@ -774,13 +842,28 @@
     }
   }
 
+  function isMixItGuesser() {
+    if (!state || state.gameRule !== 'mixit' || state.mixPhase !== 'guess' || state.gameOver || paused) return false;
+    if (state.mode === 'online') {
+      return state.mixSetterId !== myOnlineId;
+    }
+    if (state.mode === 'ai') {
+      const setter = state.players.find(p => p.id === state.mixSetterId);
+      return Boolean(setter && setter.isAI);
+    }
+    // Local pass & play: anyone except setter can tap to guess!
+    return true;
+  }
+
   function renderGrid(animateIndex = -1) {
     if (!state) return;
     const filledCount = state.grid.filter(Boolean).length;
     els.lettersCountBadge.textContent = `${filledCount}/25`;
+    const canClickGrid = state.gameRule === 'mixit' ? isMixItGuesser() : isMyTurn();
 
     for (let i = 0; i < 25; i++) {
       const cell = els.gameGrid.children[i];
+      if (!cell) continue;
       const ch = state.grid[i];
       const selOrder = selectedIndices.indexOf(i);
       const isHint = hintIndices.includes(i);
@@ -821,7 +904,7 @@
         cell.setAttribute('aria-label', `Empty tile ${i + 1}`);
       }
 
-      cell.disabled = !isMyTurn();
+      cell.disabled = !canClickGrid;
     }
 
     requestAnimationFrame(() => {
@@ -866,6 +949,24 @@
 
   function renderTurnBanner() {
     if (!state) return;
+    if (state.gameRule === 'mixit') {
+      els.turnBanner.classList.toggle('bonus-mode', state.mixPhase === 'guess');
+      const setter = state.players.find(p => p.id === state.mixSetterId) || currentPlayer();
+      els.turnAvatar.style.background = setter.color;
+      els.turnAvatar.textContent = setter.isAI ? '🤖' : initials(setter.name);
+      els.turnHeadline.textContent = I18N.t('mixitRoundBadge', Math.max(1, state.mixRound), state.mixitRounds);
+      if (state.mixPhase === 'pick') {
+        els.turnSub.textContent = I18N.t('mixitWaitTitle', setter.name);
+      } else if (state.mixPhase === 'guess') {
+        els.turnSub.textContent = (state.mode === 'online' && state.mixSetterId === myOnlineId)
+          ? I18N.t('mixitWatching')
+          : I18N.t('mixitClueLen', state.mixWordLen);
+      } else {
+        els.turnSub.textContent = I18N.t('mixitNextRound');
+      }
+      return;
+    }
+
     const p = currentPlayer();
     const inBonus = state.bonusDropIndex >= 0;
     els.turnAvatar.style.background = p.color;
@@ -902,6 +1003,50 @@
     els.wordLettersPreview.innerHTML = '';
     els.wordStatusChip.className = 'word-status-chip';
     els.wordStatusChip.textContent = '';
+
+    if (state.gameRule === 'mixit') {
+      const canGuess = isMixItGuesser();
+      els.passTurnBtn.classList.remove('btn-end-turn');
+      els.passTurnBtn.disabled = true;
+      els.passTurnBtn.textContent = I18N.t('passBtn');
+
+      if (selectedIndices.length === 0) {
+        const ph = document.createElement('span');
+        ph.className = 'word-placeholder';
+        ph.textContent = canGuess
+          ? I18N.t('mixitClueLen', state.mixWordLen)
+          : I18N.t('mixitWatching');
+        els.wordLettersPreview.appendChild(ph);
+        els.clearSelectionBtn.disabled = true;
+        els.strikeBtn.disabled = true;
+        els.strikeBtn.classList.remove('ready');
+        els.strikeBtn.textContent = I18N.t('mixitGuessBtn');
+        return;
+      }
+
+      const tiles = selectedIndices.map(i => state.grid[i] || '');
+      tiles.forEach(ch => {
+        const chip = document.createElement('span');
+        chip.className = 'preview-chip';
+        chip.textContent = ch;
+        els.wordLettersPreview.appendChild(chip);
+      });
+      els.clearSelectionBtn.disabled = !canGuess;
+      if (tiles.length === state.mixWordLen) {
+        els.wordStatusChip.classList.add('valid');
+        els.wordStatusChip.textContent = `${tiles.length}/${state.mixWordLen}`;
+        els.strikeBtn.disabled = !canGuess;
+        els.strikeBtn.classList.toggle('ready', canGuess);
+        els.strikeBtn.textContent = I18N.t('mixitGuessPts');
+      } else {
+        els.wordStatusChip.classList.add('short');
+        els.wordStatusChip.textContent = `${tiles.length}/${state.mixWordLen}`;
+        els.strikeBtn.disabled = !canGuess || tiles.length < 2;
+        els.strikeBtn.classList.remove('ready');
+        els.strikeBtn.textContent = I18N.t('mixitGuessBtn');
+      }
+      return;
+    }
 
     const canAct = isMyTurn();
     const inBonus = state.bonusDropIndex >= 0;
@@ -1049,6 +1194,25 @@
      USER INTERACTIONS
      ------------------------------------------------------------------- */
   function handleCellClick(index) {
+    if (state && state.gameRule === 'mixit') {
+      if (!isMixItGuesser()) return;
+      SoundFX.unlock();
+      if (!state.grid[index]) return;
+      const pos = selectedIndices.indexOf(index);
+      if (pos !== -1) {
+        selectedIndices.splice(pos, 1);
+        SoundFX.deselect();
+      } else if (selectedIndices.length < state.mixWordLen) {
+        selectedIndices.push(index);
+        SoundFX.select(selectedIndices.length - 1);
+      } else {
+        showToast(`${state.mixWordLen}/${state.mixWordLen}`);
+      }
+      renderGrid();
+      renderWordBar();
+      return;
+    }
+
     if (!isMyTurn()) return;
     SoundFX.unlock();
 
@@ -1142,6 +1306,10 @@
   }
 
   function handleStrikeClick() {
+    if (state && state.gameRule === 'mixit') {
+      handleMixItGuessClick();
+      return;
+    }
     if (!isMyTurn() || selectedIndices.length === 0) return;
     SoundFX.unlock();
 
@@ -1589,6 +1757,330 @@
   }
 
   /* -------------------------------------------------------------------
+     MIX IT! MODE — Hide a secret word in 25 mixed letters (60s race!)
+     ------------------------------------------------------------------- */
+  let mixitInterval = null;
+  let mixitNextTimer = null;
+
+  function stopMixItTimers() {
+    clearInterval(mixitInterval);
+    clearTimeout(mixitNextTimer);
+    mixitInterval = null;
+    mixitNextTimer = null;
+  }
+
+  function showMixItPanel(panel) {
+    if (!els.mixitOverlay) return;
+    els.mixitOverlay.classList.remove('hidden');
+    [els.mixitSetterPanel, els.mixitWaitPanel, els.mixitResultPanel].forEach(p => {
+      if (p) p.classList.toggle('hidden', p !== panel);
+    });
+  }
+
+  function updateMixItPreview() {
+    if (!els.mixitSecretInput || !els.mixitTilesPreview) return;
+    const raw = activeLang() === 'ta'
+      ? els.mixitSecretInput.value.trim()
+      : els.mixitSecretInput.value.toUpperCase().replace(/[^A-Z]/g, '');
+    if (activeLang() === 'en') els.mixitSecretInput.value = raw;
+    const tokens = WordDict.splitGraphemes(raw);
+    els.mixitTilesPreview.innerHTML = '';
+    tokens.slice(0, 10).forEach(ch => {
+      const chip = document.createElement('span');
+      chip.className = 'preview-chip';
+      chip.textContent = ch;
+      els.mixitTilesPreview.appendChild(chip);
+    });
+  }
+
+  function startMixItCountdown(seconds = 60, onExpire = null) {
+    clearInterval(mixitInterval);
+    state.mixRoundTimer = seconds;
+    updateGoalPill();
+    mixitInterval = setInterval(() => {
+      if (!state || state.gameOver || paused || state.mixPhase !== 'guess') return;
+      state.mixRoundTimer = Math.max(0, state.mixRoundTimer - 1);
+      updateGoalPill();
+      if (state.mixRoundTimer <= 5 && state.mixRoundTimer > 0) SoundFX.tick();
+      if (state.mixRoundTimer <= 0) {
+        clearInterval(mixitInterval);
+        if (onExpire) onExpire();
+      }
+    }, 1000);
+  }
+
+  function updateMixItClueBar() {
+    if (!state || state.gameRule !== 'mixit' || state.mixPhase !== 'guess') {
+      els.mixitClueBar?.classList.add('hidden');
+      return;
+    }
+    els.mixitClueBar.classList.remove('hidden');
+    if (state.mixHintChar) {
+      els.mixitClueText.textContent = I18N.t('mixitClueHint', state.mixWordLen, state.mixHintChar);
+    } else {
+      els.mixitClueText.textContent = I18N.t('mixitClueLen', state.mixWordLen);
+    }
+    const amSetter = (state.mode === 'online' && state.mixSetterId === myOnlineId) ||
+      (state.mode === 'local') ||
+      (state.mode === 'ai' && state.players.find(p => p.id === state.mixSetterId)?.isAI === false);
+    els.mixitHintBtn.classList.toggle('hidden', !amSetter || Boolean(state.mixHintChar));
+  }
+
+  function applyMixItRoundPick({ round, totalRounds, setterId, setterName }) {
+    if (!state) return;
+    stopMixItTimers();
+    selectedIndices = [];
+    hintIndices = [];
+    state.mixRound = round;
+    state.mixitRounds = totalRounds || state.mixitRounds;
+    state.mixPhase = 'pick';
+    state.mixSetterId = setterId;
+    state.mixSetterName = setterName;
+    state.mixSecretWord = null;
+    state.mixHintChar = null;
+    state.mixWordLen = 0;
+    state.currentIdx = Math.max(0, state.players.findIndex(p => p.id === setterId));
+    els.mixitClueBar?.classList.add('hidden');
+
+    const badgeText = I18N.t('mixitRoundBadge', round, state.mixitRounds);
+    setText(els.mixitRoundBadge, badgeText);
+    setText(els.mixitWaitBadge, badgeText);
+
+    const setter = state.players.find(p => p.id === setterId);
+    const isMeSetter = state.mode === 'online'
+      ? setterId === myOnlineId
+      : !(setter && setter.isAI);
+
+    renderAll();
+
+    if (isMeSetter) {
+      els.mixitSecretInput.value = '';
+      els.mixitSecretInput.type = state.mode === 'local' ? 'password' : 'text';
+      els.mixitTilesPreview.innerHTML = '';
+      showMixItPanel(els.mixitSetterPanel);
+      setText(els.mixitSetterTitle, `${setterName}: ${I18N.t('mixitHideTitle')}`);
+      setTimeout(() => els.mixitSecretInput.focus(), 120);
+    } else {
+      setText(els.mixitWaitTitle, I18N.t('mixitWaitTitle', setterName));
+      setText(els.mixitWaitSub, I18N.t('mixitWaitSub'));
+      showMixItPanel(els.mixitWaitPanel);
+      if (setter && setter.isAI) {
+        mixitNextTimer = setTimeout(() => {
+          if (!state || state.gameOver || state.mixPhase !== 'pick') return;
+          const rw = WordDict.randomWord(state.language, 3, state.language === 'ta' ? 4 : 5);
+          const { grid } = WordDict.buildMixItGrid(rw.tokens, state.language);
+          state.mixSecretWord = rw.word;
+          applyMixItRoundStart({
+            round: state.mixRound,
+            totalRounds: state.mixitRounds,
+            setterId,
+            setterName,
+            grid,
+            wordLen: rw.tokens.length,
+            duration: 60,
+            firstTile: rw.tokens[0]
+          });
+        }, 1200);
+      }
+    }
+  }
+
+  function applyMixItRoundStart({ round, totalRounds, setterId, setterName, grid, wordLen, duration, firstTile }) {
+    if (!state) return;
+    selectedIndices = [];
+    hintIndices = [];
+    state.mixRound = round;
+    state.mixitRounds = totalRounds || state.mixitRounds;
+    state.mixPhase = 'guess';
+    state.mixSetterId = setterId;
+    state.mixSetterName = setterName;
+    state.mixWordLen = wordLen;
+    state.mixHintChar = null;
+    if (firstTile) state.mixFirstTileCache = firstTile;
+    state.grid = [...grid];
+    els.mixitOverlay.classList.add('hidden');
+
+    SoundFX.strike(4);
+    FX.callout(I18N.t('mixitRoundBadge', round, state.mixitRounds));
+    renderAll();
+    updateMixItClueBar();
+
+    startMixItCountdown(duration || 60, () => {
+      if (state.mode !== 'online') {
+        finishMixItLocalRound({ reason: 'timeout' });
+      }
+    });
+
+    // If AI is a guesser (human hid the word in vs AI mode!), AI hunts the word!
+    if (state.mode === 'ai') {
+      const setter = state.players.find(p => p.id === setterId);
+      if (setter && !setter.isAI) {
+        const delay = lobby.aiDifficulty === 'hard' ? 12000 : lobby.aiDifficulty === 'medium' ? 22000 : 34000;
+        mixitNextTimer = setTimeout(() => {
+          if (!state || state.gameOver || state.mixPhase !== 'guess') return;
+          const aiPlayer = state.players.find(p => p.isAI);
+          if (aiPlayer) {
+            aiPlayer.score += 1;
+            aiPlayer.strikes += 1;
+            finishMixItLocalRound({
+              winnerId: aiPlayer.id,
+              winnerName: aiPlayer.name,
+              reason: 'found'
+            });
+          }
+        }, delay);
+      }
+    }
+  }
+
+  function applyMixItRoundEnd({ round, totalRounds, secretWord, winnerId, winnerName, indices, reason, scores }) {
+    if (!state) return;
+    stopMixItTimers();
+    state.mixPhase = 'result';
+    selectedIndices = [];
+    els.mixitClueBar?.classList.add('hidden');
+
+    if (Array.isArray(scores)) {
+      scores.forEach(s => {
+        const p = state.players.find(pl => pl.id === s.id);
+        if (p) p.score = s.score;
+      });
+    }
+
+    if (reason === 'found' && winnerName) {
+      SoundFX.strike(5);
+      FX.confettiShower(55);
+      if (indices && indices.length >= 2) {
+        FX.drawStrikeLines(els.strikeSvg, els.gameGrid, indices, true);
+      }
+      setText(els.mixitResultTitle, I18N.t('mixitFound', winnerName));
+      state.history.unshift({
+        word: secretWord,
+        points: 1,
+        playerName: winnerName
+      });
+      if (WordDict.splitGraphemes(secretWord).length > state.bestWordLen) {
+        state.bestWord = secretWord;
+        state.bestWordLen = WordDict.splitGraphemes(secretWord).length;
+      }
+      state.totalStrikes += 1;
+    } else {
+      SoundFX.invalid();
+      setText(els.mixitResultTitle, I18N.t('mixitTimeUp'));
+    }
+
+    setText(els.mixitResultBadge, I18N.t('mixitRoundBadge', round, totalRounds));
+    setText(els.mixitRevealedWord, secretWord || '—');
+    setText(els.mixitResultSub, I18N.t('mixitNextRound'));
+    renderAll();
+    showMixItPanel(els.mixitResultPanel);
+  }
+
+  function startMixItLocalRound(roundNum) {
+    if (!state) return;
+    if (roundNum > state.mixitRounds) {
+      endGame(I18N.t('matchComplete'));
+      return;
+    }
+    const setterIdx = (roundNum - 1) % state.players.length;
+    const setter = state.players[setterIdx];
+    applyMixItRoundPick({
+      round: roundNum,
+      totalRounds: state.mixitRounds,
+      setterId: setter.id,
+      setterName: setter.name
+    });
+  }
+
+  function finishMixItLocalRound({ winnerId = null, winnerName = null, indices = [], reason = 'timeout' }) {
+    if (!state || state.mixPhase !== 'guess') return;
+    applyMixItRoundEnd({
+      round: state.mixRound,
+      totalRounds: state.mixitRounds,
+      secretWord: state.mixSecretWord,
+      winnerId,
+      winnerName,
+      indices,
+      reason,
+      scores: state.players.map(p => ({ id: p.id, score: p.score }))
+    });
+    mixitNextTimer = setTimeout(() => {
+      if (!state || state.gameOver) return;
+      startMixItLocalRound(state.mixRound + 1);
+    }, 3200);
+  }
+
+  function handleMixItSubmit() {
+    if (!state || state.gameRule !== 'mixit' || state.mixPhase !== 'pick') return;
+    const lang = state.language || 'en';
+    const raw = lang === 'ta'
+      ? els.mixitSecretInput.value.trim()
+      : els.mixitSecretInput.value.toUpperCase().replace(/[^A-Z]/g, '').trim();
+    const tokens = WordDict.splitGraphemes(raw);
+
+    if (tokens.length < 2 || tokens.length > 8) {
+      SoundFX.invalid();
+      showToast(I18N.t('mixitNeedWord'));
+      return;
+    }
+
+    const { grid } = WordDict.buildMixItGrid(tokens, lang);
+
+    if (state.mode === 'online') {
+      WordNet.send({
+        type: 'mix_submit',
+        word: raw,
+        wordLen: tokens.length,
+        firstTile: tokens[0],
+        grid
+      });
+    } else {
+      state.mixSecretWord = raw;
+      applyMixItRoundStart({
+        round: state.mixRound,
+        totalRounds: state.mixitRounds,
+        setterId: state.mixSetterId,
+        setterName: state.mixSetterName,
+        grid,
+        wordLen: tokens.length,
+        duration: 60,
+        firstTile: tokens[0]
+      });
+    }
+  }
+
+  function handleMixItGuessClick() {
+    if (!isMixItGuesser() || selectedIndices.length === 0) return;
+    SoundFX.unlock();
+    const tiles = selectedIndices.map(i => state.grid[i] || '');
+    const guess = state.language === 'ta' ? tiles.join('') : tiles.join('').toUpperCase();
+
+    if (state.mode === 'online') {
+      WordNet.send({ type: 'mix_guess', word: guess, indices: [...selectedIndices] });
+      return;
+    }
+
+    if (guess === state.mixSecretWord) {
+      // Award +1 pt to guesser (in 2P local, the non-setter!)
+      const setterIdx = state.players.findIndex(p => p.id === state.mixSetterId);
+      const winnerIdx = (setterIdx + 1) % state.players.length;
+      const winner = state.players[winnerIdx];
+      winner.score += 1;
+      winner.strikes += 1;
+      finishMixItLocalRound({
+        winnerId: winner.id,
+        winnerName: winner.name,
+        indices: [...selectedIndices],
+        reason: 'found'
+      });
+    } else {
+      SoundFX.invalid();
+      FX.shakeBoard(false);
+      showToast(I18N.t('mixitWrong'));
+    }
+  }
+
+  /* -------------------------------------------------------------------
      ONLINE ROOM MULTIPLAYER EVENTS
      ------------------------------------------------------------------- */
   function setupOnlineHandlers() {
@@ -1662,6 +2154,42 @@
         executeBuy(a.item, actIdx);
       }
     });
+
+    // Mix It! Online Room Events
+    WordNet.on('mix_round_pick', (msg) => {
+      if (!state || state.gameRule !== 'mixit') return;
+      applyMixItRoundPick(msg);
+    });
+    WordNet.on('mix_round_start', (msg) => {
+      if (!state || state.gameRule !== 'mixit') return;
+      applyMixItRoundStart(msg);
+    });
+    WordNet.on('mix_round_end', (msg) => {
+      if (!state || state.gameRule !== 'mixit') return;
+      applyMixItRoundEnd(msg);
+    });
+    WordNet.on('mix_wrong', () => {
+      SoundFX.invalid();
+      FX.shakeBoard(false);
+      showToast(I18N.t('mixitWrong'));
+    });
+    WordNet.on('mix_hint', (msg) => {
+      if (!state) return;
+      state.mixHintChar = msg.firstTile;
+      SoundFX.hint();
+      showToast(I18N.t('mixitHintSent', msg.firstTile), 2800);
+      updateMixItClueBar();
+    });
+    WordNet.on('mix_game_over', (msg) => {
+      if (!state) return;
+      if (Array.isArray(msg.scores)) {
+        msg.scores.forEach(s => {
+          const p = state.players.find(pl => pl.id === s.id);
+          if (p) p.score = s.score;
+        });
+      }
+      endGame(I18N.t('matchComplete'));
+    });
   }
 
   function renderWaitingRoom() {
@@ -1679,9 +2207,13 @@
 
     if (onlineRoomConfig) {
       const langBadge = onlineRoomConfig.language === 'ta' ? 'தமிழ்' : 'English';
-      els.waitingRuleSummary.textContent = onlineRoomConfig.gameRule === 'timed'
-        ? `${langBadge} · ⏱ ${I18N.t('minUnit', Math.round(onlineRoomConfig.timedSeconds / 60))}`
-        : `${langBadge} · 🏆 ${I18N.t('goalPrefix', onlineRoomConfig.targetPoints)}`;
+      if (onlineRoomConfig.gameRule === 'mixit') {
+        els.waitingRuleSummary.textContent = `${langBadge} · 🔀 ${I18N.t('roundsUnit', onlineRoomConfig.mixitRounds || 10)}`;
+      } else if (onlineRoomConfig.gameRule === 'timed') {
+        els.waitingRuleSummary.textContent = `${langBadge} · ⏱ ${I18N.t('minUnit', Math.round(onlineRoomConfig.timedSeconds / 60))}`;
+      } else {
+        els.waitingRuleSummary.textContent = `${langBadge} · 🏆 ${I18N.t('goalPrefix', onlineRoomConfig.targetPoints)}`;
+      }
     }
 
     const host = WordNet.getIsHost();
@@ -1729,10 +2261,44 @@
       lobby.gameRule = val;
       els.pointsOptionsRow.classList.toggle('hidden', val !== 'points');
       els.timedOptionsRow.classList.toggle('hidden', val !== 'timed');
+      els.mixitOptionsRow?.classList.toggle('hidden', val !== 'mixit');
     });
 
     bindSegmented(els.pointsOptionsRow, (val) => { lobby.targetPoints = Number(val); });
     bindSegmented(els.timedOptionsRow, (val) => { lobby.timedSeconds = Number(val); });
+    bindSegmented(els.mixitOptionsRow, (val) => { lobby.mixitRounds = Number(val); });
+
+    // Mix It! Secret Word Panel Controls
+    els.mixitSecretInput?.addEventListener('input', updateMixItPreview);
+    els.mixitSecretInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleMixItSubmit();
+      }
+    });
+    els.mixitEyeBtn?.addEventListener('click', () => {
+      const isPwd = els.mixitSecretInput.type === 'password';
+      els.mixitSecretInput.type = isPwd ? 'text' : 'password';
+    });
+    els.mixitRandomWordBtn?.addEventListener('click', () => {
+      const rw = WordDict.randomWord(activeLang(), 3, activeLang() === 'ta' ? 4 : 5);
+      els.mixitSecretInput.value = rw.word;
+      updateMixItPreview();
+      SoundFX.click();
+    });
+    els.mixitSubmitBtn?.addEventListener('click', handleMixItSubmit);
+    els.mixitHintBtn?.addEventListener('click', () => {
+      if (!state || state.gameRule !== 'mixit' || state.mixPhase !== 'guess') return;
+      if (state.mode === 'online') {
+        WordNet.send({ type: 'mix_hint' });
+      } else {
+        const first = state.mixFirstTileCache || WordDict.splitGraphemes(state.mixSecretWord)[0];
+        state.mixHintChar = first;
+        SoundFX.hint();
+        showToast(I18N.t('mixitHintSent', first), 2800);
+        updateMixItClueBar();
+      }
+    });
 
     els.powerupsToggle.addEventListener('change', () => { lobby.powerups = els.powerupsToggle.checked; });
     els.starterLettersToggle.addEventListener('change', () => { lobby.starterLetters = els.starterLettersToggle.checked; });

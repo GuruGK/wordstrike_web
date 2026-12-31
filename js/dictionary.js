@@ -271,12 +271,47 @@ window.WordDict = (() => {
     return VOWELS_EN[Math.floor(Math.random() * VOWELS_EN.length)];
   }
 
+  function randomWord(lang = 'en', minLen = 3, maxLen = 6) {
+    const d = DICTS[lang] || DICTS.en;
+    const candidates = [];
+    for (const [len, list] of d.entriesByLen.entries()) {
+      if (len >= minLen && len <= maxLen) {
+        for (let i = 0; i < list.length; i++) candidates.push(list[i]);
+      }
+    }
+    if (!candidates.length) return lang === 'ta' ? { word: 'தமிழ்', tokens: splitGraphemes('தமிழ்') } : { word: 'STAR', tokens: ['S', 'T', 'A', 'R'] };
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  function buildMixItGrid(tokens, lang = 'en') {
+    const grid = Array(25).fill(null);
+    const positions = Array.from({ length: 25 }, (_, i) => i);
+    for (let i = positions.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [positions[i], positions[j]] = [positions[j], positions[i]];
+    }
+    const secretIndices = [];
+    tokens.forEach((tok, idx) => {
+      if (idx < 25) {
+        const pos = positions[idx];
+        grid[pos] = tok;
+        secretIndices.push(pos);
+      }
+    });
+    for (let i = 0; i < 25; i++) {
+      if (!grid[i]) grid[i] = randomLetter(lang);
+    }
+    return { grid, secretIndices };
+  }
+
   return {
     splitGraphemes,
     isValid,
     findWordsOnGrid,
     randomLetter,
     randomVowel,
+    randomWord,
+    buildMixItGrid,
     size: (lang = 'en') => (DICTS[lang] || DICTS.en).words.size,
     VOWELS: VOWELS_EN,
     TA_VOWELS,
