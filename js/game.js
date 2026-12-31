@@ -1,6 +1,6 @@
 /* =====================================================================
    WORD STRIKE — Core Game Engine & UI Controller
-   5x5 Drop & Strike Word Game (Yellow & Violet Arcade Edition)
+   Bilingual (English + தமிழ் Tamil) • 5x5 Drop & Strike • Strike-After-Drop!
    ===================================================================== */
 
 (() => {
@@ -12,7 +12,9 @@
 
   // Persisted settings
   const settings = {
+    language: 'en', // 'en' | 'ta'
     sound: true,
+    strikeAfterDrop: true,
     turnTimer: 0,
     minWordLen: 3,
     allowDuplicates: true,
@@ -21,6 +23,7 @@
 
   // Lobby configuration
   const lobby = {
+    language: 'en',
     opponentType: 'local', // 'local' | 'ai' | 'online'
     playerCount: 2,
     aiDifficulty: 'medium',
@@ -34,10 +37,11 @@
 
   // Active game state
   let state = null;
-  let selectedIndices = []; // Ordered list of tile indices selected for STRIKE
+  let selectedIndices = [];
   let hintIndices = [];
   let pickerTarget = null; // { mode: 'drop' | 'swap', index }
   let armedPowerup = null; // null | 'bomb' | 'swap'
+  let activeTaConsonant = 'க';
   let gameTimerHandle = null;
   let turnTimerHandle = null;
   let aiTimerHandle = null;
@@ -50,16 +54,14 @@
   let onlineRoomConfig = null;
   let myOnlineId = null;
 
-  // DOM helper
   const $ = (id) => document.getElementById(id);
 
   const els = {
-    // Screens
     lobbyScreen: $('lobbyScreen'),
     waitingRoomScreen: $('waitingRoomScreen'),
     gameScreen: $('gameScreen'),
 
-    // Lobby controls
+    languageGroup: $('languageGroup'),
     opponentTypeGroup: $('opponentTypeGroup'),
     playerCountGroup: $('playerCountGroup'),
     aiDiffGroup: $('aiDiffGroup'),
@@ -81,7 +83,6 @@
     starterLettersToggle: $('starterLettersToggle'),
     startGameBtn: $('startGameBtn'),
 
-    // Waiting room
     displayRoomCode: $('displayRoomCode'),
     copyCodeBtn: $('copyCodeBtn'),
     shareInviteBtn: $('shareInviteBtn'),
@@ -91,7 +92,6 @@
     startOnlineGameBtn: $('startOnlineGameBtn'),
     waitingHint: $('waitingHint'),
 
-    // Game HUD & Arena
     liveRoomBadge: $('liveRoomBadge'),
     liveRoomCodeText: $('liveRoomCodeText'),
     goalPill: $('goalPill'),
@@ -131,11 +131,20 @@
     wordLog: $('wordLog'),
     shopBtnGame: $('shopBtnGame'),
 
-    // Modals
     letterPickerModal: $('letterPickerModal'),
     letterPickerTitle: $('letterPickerTitle'),
     letterPickerSub: $('letterPickerSub'),
     letterKeyboard: $('letterKeyboard'),
+    tamilKeyboard: $('tamilKeyboard'),
+    taFormsLabel: $('taFormsLabel'),
+    taFormsBar: $('taFormsBar'),
+    taVowelsLabel: $('taVowelsLabel'),
+    taVowelsGrid: $('taVowelsGrid'),
+    taConsLabel: $('taConsLabel'),
+    taConsGrid: $('taConsGrid'),
+    randomLetterBtn: $('randomLetterBtn'),
+    vowelLetterBtn: $('vowelLetterBtn'),
+
     shopModal: $('shopModal'),
     shopCoinsValue: $('shopCoinsValue'),
     shopOwnerLabel: $('shopOwnerLabel'),
@@ -150,8 +159,9 @@
     settingsModal: $('settingsModal'),
     pauseModal: $('pauseModal'),
 
-    // Settings inputs
+    settingLanguage: $('settingLanguage'),
     settingSound: $('settingSound'),
+    settingStrikeAfterDrop: $('settingStrikeAfterDrop'),
     settingTurnTimer: $('settingTurnTimer'),
     settingMinWordLen: $('settingMinWordLen'),
     settingAllowDuplicates: $('settingAllowDuplicates'),
@@ -159,6 +169,165 @@
 
     toast: $('toast')
   };
+
+  function activeLang() {
+    return (state && state.language) || I18N.getLang() || 'en';
+  }
+
+  /* -------------------------------------------------------------------
+     LANGUAGE APPLICATION (Instant English <-> தமிழ்!)
+     ------------------------------------------------------------------- */
+  function setText(el, val) {
+    if (el) el.textContent = val;
+  }
+  function setHtml(el, val) {
+    if (el) el.innerHTML = val;
+  }
+
+  function applyLanguage(lang) {
+    I18N.setLang(lang);
+    const t = I18N.t;
+
+    // Lobby labels
+    const lobbyRibbon = document.querySelector('.lobby-ribbon .ribbon-text');
+    setText(lobbyRibbon, t('appTitle'));
+    setText($('lobbyTagline'), t('tagline'));
+    setText($('labelLanguage'), t('language'));
+    setText($('labelPlayMode'), t('playMode'));
+    setText($('modeLocalBtn'), t('modeLocal'));
+    setText($('modeAiBtn'), t('modeAI'));
+    setText($('modeOnlineBtn'), t('modeOnline'));
+
+    els.languageGroup?.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', b.dataset.value === lang);
+    });
+
+    const localLabel = els.localSetupOptions?.querySelector('.setup-label');
+    setText(localLabel, t('players'));
+    els.playerCountGroup?.querySelectorAll('button').forEach(b => {
+      b.textContent = t('playersN', Number(b.dataset.value));
+    });
+
+    const aiLabel = els.aiSetupOptions?.querySelector('.setup-label');
+    setText(aiLabel, t('aiDifficulty'));
+    els.aiDiffGroup?.querySelectorAll('button').forEach(b => {
+      const map = { easy: 'aiEasy', medium: 'aiMedium', hard: 'aiHard' };
+      b.textContent = t(map[b.dataset.value]);
+    });
+
+    const ruleLabel = els.gameRuleGroup?.previousElementSibling;
+    setText(ruleLabel, t('gameRule'));
+    els.gameRuleGroup?.querySelectorAll('button').forEach(b => {
+      b.textContent = b.dataset.value === 'points' ? t('rulePoints') : t('ruleTimed');
+    });
+    els.pointsOptionsRow?.querySelectorAll('button').forEach(b => {
+      b.textContent = t('ptsUnit', Number(b.dataset.value));
+    });
+    els.timedOptionsRow?.querySelectorAll('button').forEach(b => {
+      b.textContent = t('minUnit', Math.round(Number(b.dataset.value) / 60));
+    });
+
+    setText(els.powerupsToggle?.nextElementSibling, t('powerupsToggle'));
+    setText(els.starterLettersToggle?.nextElementSibling, t('starterToggle'));
+    setText(els.startGameBtn, t('playNow'));
+    setText(els.createRoomBtn, t('createRoom'));
+    setText(els.joinRoomBtn, t('join'));
+    if (els.roomCodeInput) els.roomCodeInput.placeholder = t('roomCodePlaceholder');
+    if (els.soloPlayerName) els.soloPlayerName.placeholder = t('yourName');
+    if (els.onlinePlayerName) els.onlinePlayerName.placeholder = t('yourNickname');
+
+    // Waiting Room
+    setText(document.querySelector('#waitingRoomScreen .ribbon-text'), t('roomReady'));
+    setText(document.querySelector('.room-code-label'), t('shareRoomCode'));
+    setText(els.copyCodeBtn, t('copy'));
+    setText(els.shareInviteBtn, t('copyInviteLink'));
+    setText(els.leaveRoomBtn, t('leave'));
+    setText(els.startOnlineGameBtn, t('startMatch'));
+
+    // HUD & Side rails
+    const homeLabel = document.querySelector('#homeBtnGame .hud-label');
+    setText(homeLabel, ` ${t('home')}`);
+    const shopLabel = document.querySelector('#shopBtnGame .hud-label');
+    setText(shopLabel, ` ${t('shop')}`);
+    setText(document.querySelector('.players-panel .panel-mini-title'), `👑 ${t('playersHeading')}`);
+    setText(document.querySelector('.hint-panel .panel-mini-title'), `💡 ${t('howToHeading')}`);
+    setText(document.querySelector('.powerups-panel .panel-mini-title'), `🚀 ${t('powerupsHeading')}`);
+
+    const quickTips = document.querySelector('.quick-tips');
+    if (quickTips) {
+      quickTips.innerHTML = `<li>${t('tip1')}</li><li>${t('tip2')}</li><li>${t('tip3')}</li>`;
+    }
+
+    const logTitle = els.logToggleBtn;
+    if (logTitle) {
+      const count = state ? state.history.length : 0;
+      logTitle.innerHTML = `<span>📜</span> ${t('struckWordsHeading')} <span id="logCountBadge" class="log-count-badge">${count}</span><span class="log-chevron" aria-hidden="true">▾</span>`;
+      els.logCountBadge = $('logCountBadge');
+    }
+
+    setText(els.puHintBtn?.querySelector('.pu-name'), t('hintName'));
+    setText(els.puBombBtn?.querySelector('.pu-name'), t('bombName'));
+    setText(els.puSwapBtn?.querySelector('.pu-name'), t('swapName'));
+    setText(els.clearSelectionBtn, t('clearBtn'));
+    setText(els.cancelPowerupBtn, t('cancelBtn'));
+
+    // Picker modal
+    setText(els.randomLetterBtn, t('randomBtn'));
+    setText(els.vowelLetterBtn, t('vowelBtn'));
+    setText(els.taFormsLabel, t('taFormsTitle'));
+    setText(els.taVowelsLabel, t('taVowelsTitle'));
+    setText(els.taConsLabel, t('taConsTitle'));
+
+    // Shop modal
+    setText($('shopTitle'), t('shopTitle'));
+    const shopItems = document.querySelectorAll('.shop-item');
+    if (shopItems.length >= 3) {
+      setText(shopItems[0].querySelector('.shop-item-name'), t('hintShopName'));
+      setText(shopItems[0].querySelector('.shop-item-desc'), t('hintShopDesc'));
+      setText(shopItems[1].querySelector('.shop-item-name'), t('bombShopName'));
+      setText(shopItems[1].querySelector('.shop-item-desc'), t('bombShopDesc'));
+      setText(shopItems[2].querySelector('.shop-item-name'), t('swapShopName'));
+      setText(shopItems[2].querySelector('.shop-item-desc'), t('swapShopDesc'));
+    }
+    setHtml(document.querySelector('.shop-tip'), t('shopTip'));
+    setText($('shopDoneBtn'), t('backToGame'));
+
+    // How to play modal
+    setText($('howToTitle'), t('howToHeading'));
+    const rulesList = document.querySelector('.rules-list');
+    if (rulesList) {
+      const rules = t('rules');
+      rulesList.innerHTML = rules.map((r, i) => `
+        <div class="rule-row"><span class="rule-num">${i + 1}</span><div>${r}</div></div>
+      `).join('');
+    }
+    setText($('gotItBtn'), t('gotItBtn'));
+
+    // Settings modal
+    setText($('settingsTitle'), t('settingsTitle'));
+    setText($('labelSettingSound'), t('soundLabel'));
+    setText($('descSettingSound'), t('soundDesc'));
+    setText($('labelSettingStrikeAfterDrop'), t('strikeAfterDropLabel'));
+    setText($('descSettingStrikeAfterDrop'), t('strikeAfterDropDesc'));
+    setText($('saveSettingsBtn'), t('saveBtn'));
+
+    // Pause & Victory
+    setText($('pauseTitle'), t('pausedTitle'));
+    setText($('resumeBtn'), t('resumeBtn'));
+    setText($('pauseHowToBtn'), `? ${t('howToHeading')}`);
+    setText($('pauseSettingsBtn'), `⚙ ${t('settingsTitle')}`);
+    setText($('pauseRestartBtn'), t('restartBtn'));
+    setText($('pauseHomeBtn'), `🏠 ${t('home')}`);
+    setText($('victoryHomeBtn'), t('home'));
+    setText(els.victoryReplayBtn, t('replayBtn'));
+    const statLabels = document.querySelectorAll('.stat-pill .stat-label');
+    if (statLabels.length >= 2) {
+      setText(statLabels[0], t('bestWord'));
+      setText(statLabels[1], t('totalStrikes'));
+    }
+
+    if (state) renderAll();
+  }
 
   /* -------------------------------------------------------------------
      INITIALIZATION & STORAGE
@@ -170,9 +339,11 @@
         Object.assign(settings, saved);
       }
     } catch (_) {}
+    lobby.language = settings.language || 'en';
     SoundFX.setEnabled(settings.sound);
     syncSoundIcons();
     syncSettingsUI();
+    applyLanguage(lobby.language);
   }
 
   function saveSettings() {
@@ -182,7 +353,9 @@
   }
 
   function syncSettingsUI() {
+    if (els.settingLanguage) els.settingLanguage.value = settings.language;
     els.settingSound.checked = settings.sound;
+    if (els.settingStrikeAfterDrop) els.settingStrikeAfterDrop.checked = settings.strikeAfterDrop;
     els.settingTurnTimer.value = String(settings.turnTimer);
     els.settingMinWordLen.value = String(settings.minWordLen);
     els.settingAllowDuplicates.checked = settings.allowDuplicates;
@@ -250,6 +423,9 @@
     }
   }
 
+  /* -------------------------------------------------------------------
+     KEYBOARDS: ENGLISH A-Z & TAMIL UYIRMEI PICKER
+     ------------------------------------------------------------------- */
   function buildLetterKeyboard() {
     els.letterKeyboard.innerHTML = '';
     ALPHABET.forEach(ch => {
@@ -262,15 +438,62 @@
     });
   }
 
+  function renderTamilForms(consonant) {
+    activeTaConsonant = consonant;
+    els.taFormsBar.innerHTML = '';
+    WordDict.TA_SIGNS.forEach(sign => {
+      const ch = consonant + sign.mark;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ta-key form';
+      btn.textContent = ch;
+      btn.addEventListener('click', () => handlePickerLetter(ch));
+      els.taFormsBar.appendChild(btn);
+    });
+    els.taConsGrid.querySelectorAll('.ta-key').forEach(b => {
+      b.classList.toggle('active', b.dataset.base === consonant);
+    });
+  }
+
+  function buildTamilKeyboard() {
+    els.taVowelsGrid.innerHTML = '';
+    WordDict.TA_VOWELS.forEach(ch => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ta-key vowel';
+      btn.textContent = ch;
+      btn.addEventListener('click', () => handlePickerLetter(ch));
+      els.taVowelsGrid.appendChild(btn);
+    });
+
+    els.taConsGrid.innerHTML = '';
+    WordDict.TA_CONSONANTS.forEach(ch => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ta-key cons${ch === activeTaConsonant ? ' active' : ''}`;
+      btn.dataset.base = ch;
+      btn.textContent = ch;
+      btn.addEventListener('click', () => {
+        SoundFX.click();
+        renderTamilForms(ch);
+      });
+      els.taConsGrid.appendChild(btn);
+    });
+
+    renderTamilForms(activeTaConsonant);
+  }
+
   function getOnlineConfig() {
     return {
+      language: lobby.language,
       gameRule: lobby.gameRule,
       targetPoints: lobby.targetPoints,
       timedSeconds: lobby.timedSeconds,
       powerups: lobby.powerups,
       starterLetters: lobby.starterLetters,
+      strikeAfterDrop: settings.strikeAfterDrop,
       turnTimer: settings.turnTimer,
-      minWordLen: settings.minWordLen,
+      minWordLen: lobby.language === 'ta' ? Math.min(settings.minWordLen, 2) : settings.minWordLen,
       allowDuplicates: settings.allowDuplicates,
       houseRules: settings.houseRules
     };
@@ -287,7 +510,7 @@
     const clean = (name || 'P').trim();
     const parts = clean.split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return clean.slice(0, 2).toUpperCase();
+    return WordDict.splitGraphemes(clean).slice(0, 2).join('').toUpperCase();
   }
 
   function currentPlayer() {
@@ -307,24 +530,33 @@
   /* -------------------------------------------------------------------
      GAME CREATION
      ------------------------------------------------------------------- */
-  function createStarterGrid(enabled) {
+  function createStarterGrid(enabled, lang = 'en') {
     const grid = Array(25).fill(null);
     if (!enabled) return grid;
-    // Place 2 vowels and 2 common consonants on random non-adjacent-ish tiles
-    const letters = [
-      WordDict.randomVowel(),
-      WordDict.randomVowel(),
-      ['R', 'S', 'T', 'L', 'N', 'C', 'P', 'D', 'M'][Math.floor(Math.random() * 9)],
-      ['T', 'S', 'N', 'R', 'G', 'B', 'H', 'F', 'K'][Math.floor(Math.random() * 9)]
-    ];
+    let letters;
+    if (lang === 'ta') {
+      const taV = ['அ', 'இ', 'உ', 'ஆ', 'ஓ'];
+      const taC = ['க', 'ம', 'ப', 'த', 'ந', 'ல', 'வ', 'ர', 'ச', 'ல்', 'ம்', 'ன்'];
+      letters = [
+        taV[Math.floor(Math.random() * taV.length)],
+        taC[Math.floor(Math.random() * taC.length)],
+        taC[Math.floor(Math.random() * taC.length)],
+        taC[Math.floor(Math.random() * taC.length)]
+      ];
+    } else {
+      letters = [
+        WordDict.randomVowel('en'),
+        WordDict.randomVowel('en'),
+        ['R', 'S', 'T', 'L', 'N', 'C', 'P', 'D', 'M'][Math.floor(Math.random() * 9)],
+        ['T', 'S', 'N', 'R', 'G', 'B', 'H', 'F', 'K'][Math.floor(Math.random() * 9)]
+      ];
+    }
     const indices = Array.from({ length: 25 }, (_, i) => i);
     for (let i = indices.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [indices[i], indices[j]] = [indices[j], indices[i]];
     }
-    letters.forEach((ch, idx) => {
-      grid[indices[idx]] = ch;
-    });
+    letters.forEach((ch, idx) => { grid[indices[idx]] = ch; });
     return grid;
   }
 
@@ -337,20 +569,25 @@
     paused = false;
     isAnimating = false;
 
+    const lang = config.language || lobby.language || 'en';
+    I18N.setLang(lang);
+
     state = {
-      mode, // 'local' | 'ai' | 'online'
+      mode,
+      language: lang,
       gameRule: config.gameRule,
       targetPoints: config.targetPoints,
       timedSeconds: config.timedSeconds,
       remainingSeconds: config.timedSeconds,
-      turnTimerMax: config.turnTimer,
-      turnRemaining: config.turnTimer,
-      minWordLen: config.minWordLen,
-      allowDuplicates: config.allowDuplicates,
-      houseRules: config.houseRules,
-      powerupsEnabled: config.powerups,
-      starterLetters: config.starterLetters,
-      grid: initialGrid ? [...initialGrid] : createStarterGrid(config.starterLetters),
+      turnTimerMax: config.turnTimer || 0,
+      turnRemaining: config.turnTimer || 0,
+      minWordLen: config.minWordLen || (lang === 'ta' ? 2 : 3),
+      allowDuplicates: config.allowDuplicates !== undefined ? config.allowDuplicates : true,
+      houseRules: Boolean(config.houseRules),
+      strikeAfterDrop: config.strikeAfterDrop !== undefined ? Boolean(config.strikeAfterDrop) : true,
+      powerupsEnabled: Boolean(config.powerups),
+      starterLetters: Boolean(config.starterLetters),
+      grid: initialGrid ? [...initialGrid] : createStarterGrid(config.starterLetters, lang),
       players: players.map((p, i) => ({
         id: p.id || `p${i}`,
         name: p.name || DEFAULT_NAMES[i],
@@ -362,11 +599,13 @@
         powerups: { hint: 1, bomb: 1, swap: 1 }
       })),
       currentIdx: 0,
+      bonusDropIndex: -1, // >= 0 when current player just dropped a letter & has Strike-After-Drop window!
       lastDropIndex: -1,
       lastDropColor: null,
       history: [],
       usedWords: new Set(),
       bestWord: '',
+      bestWordLen: 0,
       totalStrikes: 0,
       gameOver: false
     };
@@ -376,6 +615,7 @@
     closeModal(els.shopModal);
     closeModal(els.letterPickerModal);
     showScreen(els.gameScreen);
+    applyLanguage(lang);
 
     els.powerupsPanel.classList.toggle('hidden', !state.powerupsEnabled);
     els.shopBtnGame.classList.toggle('hidden', !state.powerupsEnabled);
@@ -387,7 +627,6 @@
       els.liveRoomBadge.classList.add('hidden');
     }
 
-    // Auto-collapse word log on phone/tablet widths so the full game fits one app screen
     if (window.innerWidth <= 980) {
       els.logPanel.classList.add('collapsed');
       els.logToggleBtn.setAttribute('aria-expanded', 'false');
@@ -400,7 +639,7 @@
     renderAll();
     startTimers();
 
-    FX.callout(state.gameRule === 'timed' ? 'TIME ATTACK!' : 'GAME ON!');
+    FX.callout(state.gameRule === 'timed' ? I18N.callout('startTimed') : I18N.callout('startPoints'));
     if (currentPlayer().isAI) {
       scheduleAITurn();
     }
@@ -411,11 +650,13 @@
     SoundFX.click();
 
     const config = {
+      language: lobby.language,
       gameRule: lobby.gameRule,
       targetPoints: lobby.targetPoints,
       timedSeconds: lobby.timedSeconds,
       powerups: lobby.powerups,
       starterLetters: lobby.starterLetters,
+      strikeAfterDrop: settings.strikeAfterDrop,
       turnTimer: settings.turnTimer,
       minWordLen: settings.minWordLen,
       allowDuplicates: settings.allowDuplicates,
@@ -425,7 +666,11 @@
     let players = [];
     if (lobby.opponentType === 'ai') {
       const pName = els.soloPlayerName.value.trim() || 'Player 1';
-      const diffLabels = { easy: 'Bot Chill', medium: 'Bot Clever', hard: 'Bot Master' };
+      const diffLabels = {
+        easy: lobby.language === 'ta' ? 'AI எளிது' : 'Bot Chill',
+        medium: lobby.language === 'ta' ? 'AI நடுத்தரம்' : 'Bot Clever',
+        hard: lobby.language === 'ta' ? 'AI கடினம்' : 'Bot Master'
+      };
       players = [
         { id: 'human', name: pName, isAI: false },
         { id: 'ai', name: diffLabels[lobby.aiDifficulty] || 'WordBot', isAI: true }
@@ -454,7 +699,6 @@
   function startTimers() {
     clearInterval(gameTimerHandle);
     clearInterval(turnTimerHandle);
-
     if (!state || state.gameOver) return;
 
     if (state.gameRule === 'timed') {
@@ -462,12 +706,8 @@
         if (!state || state.gameOver || paused) return;
         state.remainingSeconds = Math.max(0, state.remainingSeconds - 1);
         updateGoalPill();
-        if (state.remainingSeconds <= 5 && state.remainingSeconds > 0) {
-          SoundFX.tick();
-        }
-        if (state.remainingSeconds <= 0) {
-          endGame('TIME UP!');
-        }
+        if (state.remainingSeconds <= 5 && state.remainingSeconds > 0) SoundFX.tick();
+        if (state.remainingSeconds <= 0) endGame(I18N.t('timeUp'));
       }, 1000);
     }
 
@@ -493,7 +733,6 @@
       }
       if (state.turnRemaining <= 0) {
         if (state.mode !== 'online' || isMyTurn()) {
-          showToast(`Time's up for ${currentPlayer().name}!`);
           performPass(true);
         }
       }
@@ -508,7 +747,7 @@
       els.goalPill.classList.toggle('urgent', state.remainingSeconds <= 15);
     } else {
       els.goalIcon.textContent = '🏆';
-      els.goalText.textContent = `Goal: ${state.targetPoints} pts`;
+      els.goalText.textContent = I18N.t('goalPrefix', state.targetPoints);
       els.goalPill.classList.remove('urgent');
     }
   }
@@ -545,6 +784,7 @@
       const ch = state.grid[i];
       const selOrder = selectedIndices.indexOf(i);
       const isHint = hintIndices.includes(i);
+      const isBonusTile = i === state.bonusDropIndex;
       const isTargetable = Boolean(armedPowerup && ch);
 
       cell.className = 'grid-cell';
@@ -566,6 +806,7 @@
           cell.appendChild(badge);
         }
         if (isHint) cell.classList.add('hint-glow');
+        if (isBonusTile && selOrder === -1) cell.classList.add('bonus-ready-tile');
         if (isTargetable) cell.classList.add('pu-target');
         if (i === animateIndex) cell.classList.add('drop-in');
 
@@ -580,9 +821,7 @@
         cell.setAttribute('aria-label', `Empty tile ${i + 1}`);
       }
 
-      cell.disabled = !isMyTurn() && state.mode !== 'local' && !(state.mode === 'online' && isMyTurn());
-      if (state.mode === 'online' && !isMyTurn()) cell.disabled = true;
-      if (state.mode === 'ai' && currentPlayer().isAI) cell.disabled = true;
+      cell.disabled = !isMyTurn();
     }
 
     requestAnimationFrame(() => {
@@ -613,7 +852,7 @@
       sub.className = 'player-sub';
       sub.textContent = state.powerupsEnabled
         ? `🪙 ${p.coins} · ⚡ ${p.strikes}`
-        : `⚡ ${p.strikes} strike${p.strikes === 1 ? '' : 's'}`;
+        : `⚡ ${p.strikes}`;
       meta.append(name, sub);
 
       const scoreBox = document.createElement('div');
@@ -628,26 +867,33 @@
   function renderTurnBanner() {
     if (!state) return;
     const p = currentPlayer();
+    const inBonus = state.bonusDropIndex >= 0;
     els.turnAvatar.style.background = p.color;
     els.turnAvatar.textContent = p.isAI ? '🤖' : initials(p.name);
+    els.turnBanner.classList.toggle('bonus-mode', inBonus);
+
+    if (inBonus && (state.mode !== 'online' || p.id === myOnlineId) && !p.isAI) {
+      els.turnHeadline.textContent = `${p.name} — ⚡`;
+      els.turnSub.textContent = state.houseRules ? I18N.t('subBonusHouse') : I18N.t('subBonusReady');
+      return;
+    }
 
     if (state.mode === 'online') {
       if (p.id === myOnlineId) {
-        els.turnHeadline.textContent = 'Your Turn!';
-        els.turnSub.textContent = 'Tap empty tile to drop or select letters to strike!';
+        els.turnHeadline.textContent = I18N.t('yourTurn');
+        els.turnSub.textContent = I18N.t('subYourTurn');
       } else {
-        els.turnHeadline.textContent = `${p.name}'s Turn`;
-        els.turnSub.textContent = 'Waiting for their move...';
+        els.turnHeadline.textContent = I18N.t('turnOf', p.name);
+        els.turnSub.textContent = inBonus ? I18N.t('subBonusReady') : I18N.t('subWaiting');
       }
     } else if (p.isAI) {
-      els.turnHeadline.textContent = `${p.name} is thinking...`;
-      els.turnSub.textContent = 'Scanning the 5×5 grid for scattered words...';
+      els.turnHeadline.textContent = I18N.t('subThinking', p.name);
+      els.turnSub.textContent = I18N.t('subScanning');
     } else {
-      els.turnHeadline.textContent = `${p.name}'s Turn`;
-      const full = state.grid.every(Boolean);
-      els.turnSub.textContent = full
-        ? 'Grid is full! Strike a word or pass/bomb!'
-        : 'Drop a letter on any empty tile or strike a word!';
+      els.turnHeadline.textContent = I18N.t('turnOf', p.name);
+      els.turnSub.textContent = state.grid.every(Boolean)
+        ? I18N.t('subGridFull')
+        : I18N.t('subDropOrStrike');
     }
   }
 
@@ -658,57 +904,60 @@
     els.wordStatusChip.textContent = '';
 
     const canAct = isMyTurn();
+    const inBonus = state.bonusDropIndex >= 0;
+
+    // Toggle PASS -> END TURN during Strike-After-Drop!
+    els.passTurnBtn.textContent = inBonus ? I18N.t('endTurnBtn') : I18N.t('passBtn');
+    els.passTurnBtn.classList.toggle('btn-end-turn', inBonus);
+    els.passTurnBtn.disabled = !canAct;
 
     if (selectedIndices.length === 0) {
       const ph = document.createElement('span');
       ph.className = 'word-placeholder';
-      ph.textContent = 'Tap scattered letters to build a word...';
+      ph.textContent = inBonus ? I18N.t('bonusPlaceholder') : I18N.t('wordPlaceholder');
       els.wordLettersPreview.appendChild(ph);
       els.clearSelectionBtn.disabled = true;
       els.strikeBtn.disabled = true;
       els.strikeBtn.classList.remove('ready');
-      els.strikeBtn.textContent = '⚡ STRIKE!';
-      els.passTurnBtn.disabled = !canAct;
+      els.strikeBtn.textContent = I18N.t('strikeBtn');
       return;
     }
 
-    const word = selectedIndices.map(i => state.grid[i] || '').join('');
-    word.split('').forEach(ch => {
+    const tiles = selectedIndices.map(i => state.grid[i] || '');
+    const word = tiles.join('');
+    tiles.forEach(ch => {
       const chip = document.createElement('span');
       chip.className = 'preview-chip';
       chip.textContent = ch;
       els.wordLettersPreview.appendChild(chip);
     });
 
-    const evalRes = evaluateWord(word);
+    const evalRes = evaluateWord(word, tiles.length);
     els.clearSelectionBtn.disabled = !canAct;
-    els.passTurnBtn.disabled = !canAct;
 
     if (evalRes.ok) {
       els.wordStatusChip.classList.add('valid');
-      els.wordStatusChip.textContent = `+${word.length} PTS!`;
+      els.wordStatusChip.textContent = I18N.t('validPts', tiles.length);
       els.strikeBtn.disabled = !canAct;
       els.strikeBtn.classList.toggle('ready', canAct);
-      els.strikeBtn.textContent = `⚡ STRIKE +${word.length}`;
+      els.strikeBtn.textContent = I18N.t('strikePts', tiles.length);
     } else if (evalRes.reason === 'short') {
       els.wordStatusChip.classList.add('short');
-      els.wordStatusChip.textContent = `Need ${state.minWordLen}+`;
+      els.wordStatusChip.textContent = I18N.t('needMore', state.minWordLen);
       els.strikeBtn.disabled = true;
       els.strikeBtn.classList.remove('ready');
-      els.strikeBtn.textContent = '⚡ STRIKE!';
+      els.strikeBtn.textContent = I18N.t('strikeBtn');
     } else {
       els.wordStatusChip.classList.add('invalid');
-      els.wordStatusChip.textContent = evalRes.reason === 'duplicate' ? 'Already used' : 'Not a word';
-      // Keep enabled so clicking explains & shakes playfully
+      els.wordStatusChip.textContent = evalRes.reason === 'duplicate' ? I18N.t('alreadyUsed') : I18N.t('notAWord');
       els.strikeBtn.disabled = !canAct;
       els.strikeBtn.classList.remove('ready');
-      els.strikeBtn.textContent = '⚡ STRIKE?';
+      els.strikeBtn.textContent = I18N.t('strikeInvalid');
     }
   }
 
   function renderPowerups() {
     if (!state || !state.powerupsEnabled) return;
-    // In online mode, always display YOUR own coins/powerups
     const p = state.mode === 'online'
       ? (state.players.find(pl => pl.id === myOnlineId) || currentPlayer())
       : currentPlayer();
@@ -729,8 +978,8 @@
     if (armedPowerup) {
       els.powerupActiveBanner.classList.remove('hidden');
       els.powerupActiveText.textContent = armedPowerup === 'bomb'
-        ? '💣 Tap any letter tile to BLAST it away!'
-        : '🚀 Tap any letter tile to SWAP its letter!';
+        ? I18N.t('puBombBanner')
+        : I18N.t('puSwapBanner');
     } else {
       els.powerupActiveBanner.classList.add('hidden');
     }
@@ -738,11 +987,9 @@
 
   function renderWordLog() {
     if (!state) return;
-    if (els.logCountBadge) {
-      els.logCountBadge.textContent = String(state.history.length);
-    }
+    if (els.logCountBadge) els.logCountBadge.textContent = String(state.history.length);
     if (state.history.length === 0) {
-      els.wordLog.innerHTML = '<div class="log-empty">No strikes yet! Drop letters &amp; be the first!</div>';
+      els.wordLog.innerHTML = `<div class="log-empty">${I18N.t('noStrikesYet')}</div>`;
       return;
     }
     els.wordLog.innerHTML = '';
@@ -773,27 +1020,29 @@
     renderWordBar();
     renderPowerups();
     renderWordLog();
-    els.passTurnBtn.disabled = !isMyTurn();
   }
 
   /* -------------------------------------------------------------------
-     WORD VALIDATION
+     WORD VALIDATION (Grapheme/tile-count accurate for Tamil & English!)
      ------------------------------------------------------------------- */
-  function evaluateWord(word) {
-    const clean = (word || '').toUpperCase().trim();
-    if (clean.length < state.minWordLen) {
+  function evaluateWord(word, tileCount) {
+    const lang = state.language || 'en';
+    const clean = lang === 'ta' ? (word || '').trim() : (word || '').toUpperCase().trim();
+    const count = tileCount !== undefined ? tileCount : WordDict.splitGraphemes(clean).length;
+
+    if (count < state.minWordLen) {
       return { ok: false, reason: 'short' };
     }
     if (!state.allowDuplicates && state.usedWords.has(clean)) {
       return { ok: false, reason: 'duplicate' };
     }
     if (state.houseRules) {
-      return { ok: true, word: clean };
+      return { ok: true, word: clean, count };
     }
-    if (!WordDict.isValid(clean, state.minWordLen)) {
+    if (!WordDict.isValid(clean, state.minWordLen, lang)) {
       return { ok: false, reason: 'dict' };
     }
-    return { ok: true, word: clean };
+    return { ok: true, word: clean, count };
   }
 
   /* -------------------------------------------------------------------
@@ -805,10 +1054,9 @@
 
     const ch = state.grid[index];
 
-    // If a power-up is armed
     if (armedPowerup) {
       if (!ch) {
-        showToast('Tap a filled letter tile!');
+        showToast(I18N.t('subYourTurn'));
         return;
       }
       if (armedPowerup === 'bomb') {
@@ -823,8 +1071,13 @@
       }
     }
 
-    // Empty tile -> Open Letter Drop Picker
+    // Empty tile -> Open Letter Drop Picker (blocked if player already dropped during Strike-After-Drop!)
     if (!ch) {
+      if (state.bonusDropIndex >= 0) {
+        SoundFX.invalid();
+        showToast(I18N.t('toastAlreadyDropped'), 2600);
+        return;
+      }
       selectedIndices = [];
       openLetterPicker('drop', index);
       return;
@@ -834,7 +1087,6 @@
     hintIndices = [];
     const pos = selectedIndices.indexOf(index);
     if (pos !== -1) {
-      // Remove this tile (and keep clean order; clicking the last one pops, or clicking mid removes just that tile)
       selectedIndices.splice(pos, 1);
       SoundFX.deselect();
     } else {
@@ -849,10 +1101,14 @@
   function openLetterPicker(mode, index) {
     SoundFX.click();
     pickerTarget = { mode, index };
-    els.letterPickerTitle.textContent = mode === 'swap' ? 'SWAP LETTER' : 'DROP A LETTER';
+    const isTamil = activeLang() === 'ta';
+    els.letterKeyboard.classList.toggle('hidden', isTamil);
+    els.tamilKeyboard.classList.toggle('hidden', !isTamil);
+
+    els.letterPickerTitle.textContent = mode === 'swap' ? I18N.t('swapLetterTitle') : I18N.t('dropLetterTitle');
     els.letterPickerSub.textContent = mode === 'swap'
-      ? `Replacing "${state.grid[index]}" — pick any new letter!`
-      : 'Tap a letter or press A–Z on your keyboard!';
+      ? I18N.t('pickerSubSwap', state.grid[index])
+      : (isTamil ? I18N.t('pickerSubTa') : I18N.t('pickerSubEn'));
     openModal(els.letterPickerModal);
   }
 
@@ -868,18 +1124,30 @@
       if (state.mode === 'online') WordNet.sendAction(action);
       executeSwap(index, letter, state.currentIdx);
     } else {
-      const action = { type: 'drop', index, letter };
+      const holdTurn = shouldHoldAfterDrop(index, letter);
+      const action = { type: 'drop', index, letter, holdTurn };
       if (state.mode === 'online') WordNet.sendAction(action);
-      executeDrop(index, letter, state.currentIdx);
+      executeDrop(index, letter, state.currentIdx, holdTurn);
     }
+  }
+
+  function shouldHoldAfterDrop(index, letter) {
+    if (!state || !state.strikeAfterDrop) return false;
+    if (state.houseRules) return true;
+    const testGrid = [...state.grid];
+    testGrid[index] = letter;
+    const excluded = state.allowDuplicates ? null : state.usedWords;
+    const found = WordDict.findWordsOnGrid(testGrid, state.minWordLen, 1, excluded, state.language, index);
+    return found.length > 0;
   }
 
   function handleStrikeClick() {
     if (!isMyTurn() || selectedIndices.length === 0) return;
     SoundFX.unlock();
 
-    const word = selectedIndices.map(i => state.grid[i] || '').join('');
-    const evalRes = evaluateWord(word);
+    const tiles = selectedIndices.map(i => state.grid[i] || '');
+    const word = tiles.join('');
+    const evalRes = evaluateWord(word, tiles.length);
 
     if (!evalRes.ok) {
       SoundFX.invalid();
@@ -892,11 +1160,11 @@
         }
       });
       if (evalRes.reason === 'short') {
-        showToast(`Words need at least ${state.minWordLen} letters!`);
+        showToast(I18N.t('toastShort', state.minWordLen));
       } else if (evalRes.reason === 'duplicate') {
-        showToast(`"${word}" was already struck!`);
+        showToast(I18N.t('toastDuplicate', word));
       } else {
-        showToast(`"${word}" isn't in the dictionary!`);
+        showToast(I18N.t('toastNotInDict', word));
       }
       return;
     }
@@ -909,21 +1177,26 @@
 
   function performPass(silent = false) {
     if (!state || state.gameOver) return;
+    const wasBonus = state.bonusDropIndex >= 0;
+    const actionType = wasBonus ? 'end_turn' : 'pass';
     if (state.mode === 'online') {
-      WordNet.sendAction({ type: 'pass' });
+      WordNet.sendAction({ type: actionType });
     }
-    if (!silent) showToast(`${currentPlayer().name} passed their turn`);
-    executePass(state.currentIdx);
+    if (!silent && !wasBonus) showToast(I18N.t('toastPassed', currentPlayer().name));
+    executePass();
   }
 
   /* -------------------------------------------------------------------
-     CORE GAME ACTIONS (Shared by Local, AI, and Online!)
+     CORE GAME ACTIONS
      ------------------------------------------------------------------- */
-  function executeDrop(index, letter, playerIdx) {
-    if (!state || state.gameOver) return;
-    if (state.grid[index]) return;
+  function executeDrop(index, letter, playerIdx, holdTurnOverride = null) {
+    if (!state || state.gameOver || state.grid[index]) return;
 
     const p = state.players[playerIdx];
+    const holdTurn = holdTurnOverride !== null
+      ? Boolean(holdTurnOverride)
+      : shouldHoldAfterDrop(index, letter);
+
     state.grid[index] = letter;
     state.lastDropIndex = index;
     state.lastDropColor = p.color;
@@ -935,6 +1208,22 @@
     const cell = els.gameGrid.children[index];
     FX.burstElement(cell, 14, { speed: 4.2, size: 5.5, colors: ['#fff36b', '#cf63ff', '#ffffff'] });
 
+    if (holdTurn) {
+      // Bonus Strike-After-Drop window! Keep turn on the player who just dropped!
+      state.bonusDropIndex = index;
+      renderAll({ animateDropIdx: index });
+      resetTurnTimer();
+      SoundFX.hint();
+      if (!p.isAI && (state.mode !== 'online' || p.id === myOnlineId)) {
+        showToast(I18N.t('toastWordReady'), 2800);
+      }
+      if (p.isAI) {
+        scheduleAIBonusStrike(index);
+      }
+      return;
+    }
+
+    state.bonusDropIndex = -1;
     advanceTurn({ animateDropIdx: index });
   }
 
@@ -944,18 +1233,17 @@
     selectedIndices = [...indices];
     hintIndices = [];
     armedPowerup = null;
+    state.bonusDropIndex = -1;
 
     const p = state.players[playerIdx];
-    const pts = word.length;
+    const pts = indices.length; // 1 point per tile (works cleanly for Tamil uyirmei too!)
     const coinGain = state.powerupsEnabled ? pts * 2 : 0;
 
-    // Dramatic lightning blast + audio!
     renderGrid();
     FX.drawStrikeLines(els.strikeSvg, els.gameGrid, indices, true);
     SoundFX.strike(pts);
     FX.shakeBoard(pts >= 5);
 
-    // Burst particles & shatter tiles
     let cx = 0;
     let cy = 0;
     indices.forEach(idx => {
@@ -976,12 +1264,11 @@
       FX.floatScore(cx / indices.length, cy / indices.length, `+${pts}`, '#fff36b');
     }
 
-    // Combo callouts
-    if (pts >= 7) FX.callout('LEGENDARY!');
-    else if (pts === 6) FX.callout('MEGA STRIKE!');
-    else if (pts === 5) FX.callout('AWESOME!');
-    else if (pts === 4) FX.callout('STRIKE!');
-    else FX.callout('NICE!');
+    if (pts >= 7) FX.callout(I18N.callout('legendary'));
+    else if (pts === 6) FX.callout(I18N.callout('mega'));
+    else if (pts === 5) FX.callout(I18N.callout('awesome'));
+    else if (pts === 4) FX.callout(I18N.callout('strike'));
+    else FX.callout(I18N.callout('nice'));
 
     setTimeout(() => {
       if (!state) return;
@@ -993,12 +1280,14 @@
       p.coins += coinGain;
       p.strikes += 1;
       state.totalStrikes += 1;
-      state.usedWords.add(word.toUpperCase());
-      if (word.length > state.bestWord.length) {
-        state.bestWord = word.toUpperCase();
+      const storeWord = state.language === 'ta' ? word : word.toUpperCase();
+      state.usedWords.add(storeWord);
+      if (pts > state.bestWordLen) {
+        state.bestWord = storeWord;
+        state.bestWordLen = pts;
       }
       state.history.unshift({
-        word: word.toUpperCase(),
+        word: storeWord,
         points: pts,
         playerName: p.name,
         color: p.color
@@ -1011,7 +1300,7 @@
 
       if (state.gameRule === 'points' && p.score >= state.targetPoints) {
         renderAll({ popPlayerIdx: playerIdx });
-        endGame(`${p.name} Reached ${state.targetPoints} pts!`);
+        endGame(I18N.t('winsTitle', p.name));
         return;
       }
 
@@ -1025,6 +1314,7 @@
     selectedIndices = [];
     armedPowerup = null;
     hintIndices = [];
+    state.bonusDropIndex = -1;
     advanceTurn();
   }
 
@@ -1052,7 +1342,8 @@
       if (!state) return;
       state.grid[index] = null;
       if (state.lastDropIndex === index) state.lastDropIndex = -1;
-      showToast('💥 Boom! Tile cleared — still your turn!');
+      if (state.bonusDropIndex === index) state.bonusDropIndex = -1;
+      showToast(I18N.t('toastBombed'));
       renderAll();
     }, 340);
   }
@@ -1073,7 +1364,7 @@
     renderAll({ animateDropIdx: index });
     const cell = els.gameGrid.children[index];
     FX.burstElement(cell, 20, { speed: 5.5, size: 6, colors: ['#cf63ff', '#fff36b', '#ffffff'] });
-    showToast(`🚀 Swapped tile to "${letter}" — still your turn!`);
+    showToast(I18N.t('toastSwapped', letter));
   }
 
   function executeBuy(item, playerIdx) {
@@ -1085,7 +1376,7 @@
     p.coins -= cost;
     p.powerups[item] += 1;
     SoundFX.buy();
-    showToast(`Bought +1 ${item.toUpperCase()}!`);
+    showToast(I18N.t('toastBought', item));
     renderPowerups();
     renderScoreboard();
     updateShopModal();
@@ -1093,6 +1384,7 @@
 
   function advanceTurn(renderOpts = {}) {
     if (!state || state.gameOver) return;
+    state.bonusDropIndex = -1;
     state.currentIdx = (state.currentIdx + 1) % state.players.length;
     renderAll(renderOpts);
     resetTurnTimer();
@@ -1103,8 +1395,51 @@
   }
 
   /* -------------------------------------------------------------------
-     AI BOT TURN EXECUTION (With Animated Letter Selection!)
+     AI BOT (Supports Tamil + Strike-After-Drop!)
      ------------------------------------------------------------------- */
+  function animateAIStrike(move) {
+    selectedIndices = [];
+    let step = 0;
+    const pickNext = () => {
+      if (!state || state.gameOver || paused) return;
+      if (step < move.indices.length) {
+        selectedIndices.push(move.indices[step]);
+        SoundFX.select(step);
+        renderGrid();
+        renderWordBar();
+        step++;
+        aiTimerHandle = setTimeout(pickNext, 260);
+      } else {
+        aiTimerHandle = setTimeout(() => {
+          if (!state || state.gameOver) return;
+          executeStrike(move.indices, move.word, state.currentIdx);
+        }, 340);
+      }
+    };
+    pickNext();
+  }
+
+  function scheduleAIBonusStrike(droppedIndex) {
+    clearTimeout(aiTimerHandle);
+    aiTimerHandle = setTimeout(() => {
+      if (!state || state.gameOver || paused || !currentPlayer().isAI) return;
+      const bonus = WordAI.decideBonusStrike(
+        state.grid,
+        droppedIndex,
+        lobby.aiDifficulty,
+        state.minWordLen,
+        state.usedWords,
+        state.allowDuplicates,
+        state.language
+      );
+      if (bonus) {
+        animateAIStrike(bonus);
+      } else {
+        executePass();
+      }
+    }, 650);
+  }
+
   function scheduleAITurn() {
     clearTimeout(aiTimerHandle);
     if (!state || state.gameOver || paused) return;
@@ -1116,34 +1451,16 @@
         lobby.aiDifficulty,
         state.minWordLen,
         state.usedWords,
-        state.allowDuplicates
+        state.allowDuplicates,
+        state.language
       );
 
       if (move.type === 'drop') {
         executeDrop(move.index, move.letter, state.currentIdx);
       } else if (move.type === 'strike') {
-        // Visually highlight letters one by one so the human can follow the AI's strike!
-        selectedIndices = [];
-        let step = 0;
-        const pickNext = () => {
-          if (!state || state.gameOver || paused) return;
-          if (step < move.indices.length) {
-            selectedIndices.push(move.indices[step]);
-            SoundFX.select(step);
-            renderGrid();
-            renderWordBar();
-            step++;
-            aiTimerHandle = setTimeout(pickNext, 260);
-          } else {
-            aiTimerHandle = setTimeout(() => {
-              if (!state || state.gameOver) return;
-              executeStrike(move.indices, move.word, state.currentIdx);
-            }, 340);
-          }
-        };
-        pickNext();
+        animateAIStrike(move);
       } else {
-        showToast(`${currentPlayer().name} passed!`);
+        showToast(I18N.t('toastPassed', currentPlayer().name));
         executePass();
       }
     }, 850);
@@ -1166,10 +1483,12 @@
         state.grid,
         state.minWordLen,
         5,
-        state.allowDuplicates ? null : state.usedWords
+        state.allowDuplicates ? null : state.usedWords,
+        state.language,
+        state.bonusDropIndex >= 0 ? state.bonusDropIndex : -1
       );
       if (found.length === 0) {
-        showToast('No words yet — drop a vowel or consonant!');
+        showToast(I18N.t('toastNoWords'));
         SoundFX.invalid();
         return;
       }
@@ -1177,21 +1496,19 @@
       const pick = found[0];
       hintIndices = pick.indices;
       SoundFX.hint();
-      showToast(`🧲 Hint: "${pick.word}" is hiding on the board!`);
+      showToast(I18N.t('toastHint', pick.word));
       renderGrid();
       renderPowerups();
       renderScoreboard();
       return;
     }
 
-    // Bomb or Swap toggles armed mode
     if (armedPowerup === type) {
       armedPowerup = null;
       SoundFX.deselect();
     } else {
-      const hasTiles = state.grid.some(Boolean);
-      if (!hasTiles) {
-        showToast('No tiles on the grid yet!');
+      if (!state.grid.some(Boolean)) {
+        showToast(I18N.t('toastNoWords'));
         return;
       }
       armedPowerup = type;
@@ -1215,7 +1532,7 @@
       ? (state.players.find(pl => pl.id === myOnlineId) || currentPlayer())
       : currentPlayer();
     els.shopCoinsValue.textContent = String(p.coins);
-    els.shopOwnerLabel.textContent = `${p.name}'s Coins`;
+    els.shopOwnerLabel.textContent = I18N.t('shopOwner', p.name);
     document.querySelectorAll('.buy-btn').forEach(btn => {
       const item = btn.dataset.buy;
       const cost = POWERUP_COSTS[item];
@@ -1232,6 +1549,7 @@
     stopAllTimers();
     armedPowerup = null;
     selectedIndices = [];
+    state.bonusDropIndex = -1;
 
     SoundFX.victory();
     FX.confettiShower(130);
@@ -1241,9 +1559,9 @@
     const winners = sorted.filter(p => p.score === topScore);
 
     els.winnerBanner.textContent = winners.length > 1
-      ? `🤝 It's a Tie! (${topScore} pts)`
-      : `🏆 ${winners[0].name} Wins!`;
-    $('victoryTitle').textContent = reasonTitle || 'MATCH COMPLETE!';
+      ? I18N.t('tieTitle', topScore)
+      : I18N.t('winsTitle', winners[0].name);
+    $('victoryTitle').textContent = reasonTitle || I18N.t('matchComplete');
     els.statBestWord.textContent = state.bestWord || '—';
     els.statTotalStrikes.textContent = String(state.totalStrikes);
 
@@ -1256,7 +1574,6 @@
       els.victoryStandings.appendChild(row);
     });
 
-    // Pop stars in sequence like reference Level Complete!
     const stars = els.victoryStars.querySelectorAll('.star-svg');
     stars.forEach(s => s.classList.remove('pop-in'));
     openModal(els.victoryModal);
@@ -1283,10 +1600,7 @@
       els.onlineStatusText.textContent = data.text;
     });
 
-    WordNet.on('welcome', (msg) => {
-      myOnlineId = msg.playerId;
-    });
-
+    WordNet.on('welcome', (msg) => { myOnlineId = msg.playerId; });
     WordNet.on('error_msg', (msg) => {
       showToast(msg.message || 'Server error');
       SoundFX.invalid();
@@ -1295,6 +1609,9 @@
     WordNet.on('room_joined', (msg) => {
       onlineRoomPlayers = msg.players;
       onlineRoomConfig = msg.config;
+      if (msg.config && msg.config.language) {
+        applyLanguage(msg.config.language);
+      }
       els.displayRoomCode.textContent = msg.code;
       renderWaitingRoom();
       showScreen(els.waitingRoomScreen);
@@ -1306,9 +1623,6 @@
       onlineRoomConfig = msg.config;
       if (els.waitingRoomScreen.classList.contains('active')) {
         renderWaitingRoom();
-      }
-      if (state && state.mode === 'online' && !state.gameOver && msg.players.length < 2) {
-        showToast('Opponent left the room');
       }
     });
 
@@ -1323,26 +1637,26 @@
 
     WordNet.on('game_action', (msg) => {
       if (!state || state.mode !== 'online') return;
-      // Ignore echo of our own action since we already executed it locally
       if (msg.playerId === myOnlineId) return;
       const idx = state.players.findIndex(p => p.id === msg.playerId);
       const actIdx = idx !== -1 ? idx : state.currentIdx;
       const a = msg.action;
       const actorName = state.players[actIdx]?.name || 'Opponent';
+
       if (a.type === 'drop') {
-        showToast(`${actorName} dropped "${a.letter}"`, 1700);
-        executeDrop(a.index, a.letter, actIdx);
+        showToast(I18N.t('toastDropped', actorName, a.letter), 1700);
+        executeDrop(a.index, a.letter, actIdx, Boolean(a.holdTurn));
       } else if (a.type === 'strike') {
-        showToast(`⚡ ${actorName} struck ${a.word} (+${a.word.length})!`, 2400);
+        showToast(I18N.t('toastStruck', actorName, a.word, a.indices.length), 2400);
         executeStrike(a.indices, a.word, actIdx);
-      } else if (a.type === 'pass') {
-        showToast(`${actorName} passed!`, 1800);
+      } else if (a.type === 'pass' || a.type === 'end_turn') {
+        if (a.type === 'pass') showToast(I18N.t('toastPassed', actorName), 1800);
         executePass();
       } else if (a.type === 'bomb') {
-        showToast(`💣 ${actorName} blasted a tile!`, 1900);
+        showToast(`💣 ${actorName}`, 1700);
         executeBomb(a.index, actIdx);
       } else if (a.type === 'swap') {
-        showToast(`🚀 ${actorName} swapped a tile to "${a.letter}"`, 1900);
+        showToast(`🚀 ${actorName} → "${a.letter}"`, 1800);
         executeSwap(a.index, a.letter, actIdx);
       } else if (a.type === 'buy') {
         executeBuy(a.item, actIdx);
@@ -1358,36 +1672,47 @@
       const dotColor = PLAYER_COLORS[idx % PLAYER_COLORS.length];
       chip.innerHTML = `
         <span><span class="chip-dot" style="display:inline-block;background:${dotColor};margin-right:8px;vertical-align:middle;"></span>${escapeHtml(p.name)}${p.id === myOnlineId ? ' (You)' : ''}</span>
-        <span>${p.isHost ? '👑 Host' : 'Ready'}</span>
+        <span>${p.isHost ? I18N.t('hostBadge') : I18N.t('readyBadge')}</span>
       `;
       els.waitingPlayersList.appendChild(chip);
     });
 
     if (onlineRoomConfig) {
+      const langBadge = onlineRoomConfig.language === 'ta' ? 'தமிழ்' : 'English';
       els.waitingRuleSummary.textContent = onlineRoomConfig.gameRule === 'timed'
-        ? `⏱ Timed Match: ${Math.round(onlineRoomConfig.timedSeconds / 60)} min · ${onlineRoomConfig.powerups ? 'Power-Ups ON' : 'Classic'}`
-        : `🏆 First to ${onlineRoomConfig.targetPoints} pts · ${onlineRoomConfig.powerups ? 'Power-Ups ON' : 'Classic'}`;
+        ? `${langBadge} · ⏱ ${I18N.t('minUnit', Math.round(onlineRoomConfig.timedSeconds / 60))}`
+        : `${langBadge} · 🏆 ${I18N.t('goalPrefix', onlineRoomConfig.targetPoints)}`;
     }
 
     const host = WordNet.getIsHost();
     els.startOnlineGameBtn.classList.toggle('hidden', !host);
     els.startOnlineGameBtn.disabled = onlineRoomPlayers.length < 2;
     els.waitingHint.textContent = host
-      ? (onlineRoomPlayers.length < 2 ? 'Share the room code — need at least 2 players to start!' : 'Everyone ready? Click START MATCH!')
-      : 'Waiting for the host to start the match...';
+      ? (onlineRoomPlayers.length < 2 ? I18N.t('waitingForPlayers') : I18N.t('waitingReady'))
+      : I18N.t('waitingForHost');
   }
 
   /* -------------------------------------------------------------------
      EVENT WIRING
      ------------------------------------------------------------------- */
   function bindEvents() {
+    // Language Switcher in Lobby!
+    bindSegmented(els.languageGroup, (val) => {
+      lobby.language = val;
+      settings.language = val;
+      // Friendly default min word length: 2 tiles for Tamil, 3 for English
+      settings.minWordLen = val === 'ta' ? 2 : 3;
+      syncSettingsUI();
+      saveSettings();
+      applyLanguage(val);
+    });
+
     bindSegmented(els.opponentTypeGroup, (val) => {
       lobby.opponentType = val;
       els.localSetupOptions.classList.toggle('hidden', val !== 'local');
       els.aiSetupOptions.classList.toggle('hidden', val !== 'ai');
       els.onlineSetupOptions.classList.toggle('hidden', val !== 'online');
       els.startGameBtn.classList.toggle('hidden', val === 'online');
-
       if (val === 'online') {
         WordNet.connect().catch(err => showToast(err.message, 3400));
       }
@@ -1398,9 +1723,7 @@
       renderPlayerNameInputs();
     });
 
-    bindSegmented(els.aiDiffGroup, (val) => {
-      lobby.aiDifficulty = val;
-    });
+    bindSegmented(els.aiDiffGroup, (val) => { lobby.aiDifficulty = val; });
 
     bindSegmented(els.gameRuleGroup, (val) => {
       lobby.gameRule = val;
@@ -1408,21 +1731,11 @@
       els.timedOptionsRow.classList.toggle('hidden', val !== 'timed');
     });
 
-    bindSegmented(els.pointsOptionsRow, (val) => {
-      lobby.targetPoints = Number(val);
-    });
+    bindSegmented(els.pointsOptionsRow, (val) => { lobby.targetPoints = Number(val); });
+    bindSegmented(els.timedOptionsRow, (val) => { lobby.timedSeconds = Number(val); });
 
-    bindSegmented(els.timedOptionsRow, (val) => {
-      lobby.timedSeconds = Number(val);
-    });
-
-    els.powerupsToggle.addEventListener('change', () => {
-      lobby.powerups = els.powerupsToggle.checked;
-    });
-    els.starterLettersToggle.addEventListener('change', () => {
-      lobby.starterLetters = els.starterLettersToggle.checked;
-    });
-
+    els.powerupsToggle.addEventListener('change', () => { lobby.powerups = els.powerupsToggle.checked; });
+    els.starterLettersToggle.addEventListener('change', () => { lobby.starterLetters = els.starterLettersToggle.checked; });
     els.startGameBtn.addEventListener('click', startLocalOrAI);
 
     // Online buttons
@@ -1430,8 +1743,7 @@
       SoundFX.unlock();
       try {
         await WordNet.connect();
-        const name = els.onlinePlayerName.value.trim() || 'Player';
-        WordNet.createRoom(name, getOnlineConfig());
+        WordNet.createRoom(els.onlinePlayerName.value.trim() || 'Player', getOnlineConfig());
       } catch (err) {
         showToast(err.message, 3400);
       }
@@ -1446,8 +1758,7 @@
       }
       try {
         await WordNet.connect();
-        const name = els.onlinePlayerName.value.trim() || 'Player';
-        WordNet.joinRoom(code, name);
+        WordNet.joinRoom(code, els.onlinePlayerName.value.trim() || 'Player');
       } catch (err) {
         showToast(err.message, 3400);
       }
@@ -1459,43 +1770,35 @@
       showToast(`Copied room code ${code}!`);
     });
 
-    if (els.shareInviteBtn) {
-      els.shareInviteBtn.addEventListener('click', () => {
-        const code = els.displayRoomCode.textContent;
-        const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
-        if (navigator.share) {
-          navigator.share({
-            title: 'Join my Word Strike room!',
-            text: `Join me on Word Strike! Room code: ${code}`,
-            url
-          }).catch(() => {
-            navigator.clipboard?.writeText(url).catch(() => {});
-            showToast(`Invite link copied! (${code})`);
-          });
-        } else {
+    els.shareInviteBtn?.addEventListener('click', () => {
+      const code = els.displayRoomCode.textContent;
+      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+      if (navigator.share) {
+        navigator.share({
+          title: 'Join my Word Strike room!',
+          text: `Join me on Word Strike! Room code: ${code}`,
+          url
+        }).catch(() => {
           navigator.clipboard?.writeText(url).catch(() => {});
           showToast(`Invite link copied! (${code})`);
-        }
-      });
-    }
+        });
+      } else {
+        navigator.clipboard?.writeText(url).catch(() => {});
+        showToast(`Invite link copied! (${code})`);
+      }
+    });
 
-    if (els.logToggleBtn) {
-      els.logToggleBtn.addEventListener('click', () => {
-        const collapsed = els.logPanel.classList.toggle('collapsed');
-        els.logToggleBtn.setAttribute('aria-expanded', String(!collapsed));
-      });
-    }
+    els.logToggleBtn?.addEventListener('click', () => {
+      const collapsed = els.logPanel.classList.toggle('collapsed');
+      els.logToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    });
 
     els.leaveRoomBtn.addEventListener('click', () => {
       WordNet.leaveRoom();
       showScreen(els.lobbyScreen);
     });
+    els.startOnlineGameBtn.addEventListener('click', () => WordNet.startGame());
 
-    els.startOnlineGameBtn.addEventListener('click', () => {
-      WordNet.startGame();
-    });
-
-    // Sound toggles
     ['soundToggleLobby', 'soundToggleGame'].forEach(id => {
       $(id).addEventListener('click', () => {
         settings.sound = !settings.sound;
@@ -1507,40 +1810,47 @@
       });
     });
 
-    // Modals: How To
     $('howToBtnLobby').addEventListener('click', () => { SoundFX.click(); openModal(els.howToModal); });
     $('pauseHowToBtn').addEventListener('click', () => { SoundFX.click(); openModal(els.howToModal); });
     $('closeHowToBtn').addEventListener('click', () => closeModal(els.howToModal));
     $('gotItBtn').addEventListener('click', () => closeModal(els.howToModal));
 
-    // Modals: Settings
     $('settingsBtnLobby').addEventListener('click', () => { SoundFX.click(); syncSettingsUI(); openModal(els.settingsModal); });
     $('pauseSettingsBtn').addEventListener('click', () => { SoundFX.click(); syncSettingsUI(); openModal(els.settingsModal); });
     $('closeSettingsBtn').addEventListener('click', () => closeModal(els.settingsModal));
     $('saveSettingsBtn').addEventListener('click', () => {
+      const newLang = els.settingLanguage ? els.settingLanguage.value : settings.language;
+      const langChanged = newLang !== settings.language;
+      settings.language = newLang;
+      lobby.language = newLang;
       settings.sound = els.settingSound.checked;
+      settings.strikeAfterDrop = els.settingStrikeAfterDrop ? els.settingStrikeAfterDrop.checked : true;
       settings.turnTimer = Number(els.settingTurnTimer.value);
       settings.minWordLen = Number(els.settingMinWordLen.value);
       settings.allowDuplicates = els.settingAllowDuplicates.checked;
       settings.houseRules = els.settingHouseRules.checked;
+      if (langChanged && !state) {
+        settings.minWordLen = newLang === 'ta' ? 2 : 3;
+      }
       SoundFX.setEnabled(settings.sound);
       syncSoundIcons();
       saveSettings();
+      applyLanguage(newLang);
 
       if (state && !state.gameOver && state.mode !== 'online') {
+        state.strikeAfterDrop = settings.strikeAfterDrop;
         state.turnTimerMax = settings.turnTimer;
         state.minWordLen = settings.minWordLen;
         state.allowDuplicates = settings.allowDuplicates;
         state.houseRules = settings.houseRules;
         resetTurnTimer();
-        renderWordBar();
+        renderAll();
       }
       closeModal(els.settingsModal);
       SoundFX.click();
-      showToast('Settings saved!');
+      showToast(I18N.t('toastSettingsSaved'));
     });
 
-    // Modals: Pause
     $('pauseBtnGame').addEventListener('click', () => {
       if (!state || state.gameOver) return;
       SoundFX.click();
@@ -1551,18 +1861,19 @@
       closeModal(els.pauseModal);
       paused = false;
       SoundFX.click();
-      if (state && !state.gameOver && currentPlayer().isAI) scheduleAITurn();
+      if (state && !state.gameOver && currentPlayer().isAI) {
+        if (state.bonusDropIndex >= 0) scheduleAIBonusStrike(state.bonusDropIndex);
+        else scheduleAITurn();
+      }
     };
     $('closePauseBtn').addEventListener('click', resumeGame);
     $('resumeBtn').addEventListener('click', resumeGame);
     $('pauseRestartBtn').addEventListener('click', () => {
       closeModal(els.pauseModal);
-      if (state && state.mode === 'online') {
-        WordNet.sendRematch();
-      } else {
-        startLocalOrAI();
-      }
+      if (state && state.mode === 'online') WordNet.sendRematch();
+      else startLocalOrAI();
     });
+
     const goHome = () => {
       stopAllTimers();
       if (state && state.mode === 'online') WordNet.leaveRoom();
@@ -1576,17 +1887,11 @@
     $('pauseHomeBtn').addEventListener('click', goHome);
     $('homeBtnGame').addEventListener('click', goHome);
     $('victoryHomeBtn').addEventListener('click', goHome);
-
-    // Victory Replay
     els.victoryReplayBtn.addEventListener('click', () => {
-      if (state && state.mode === 'online') {
-        WordNet.sendRematch();
-      } else {
-        startLocalOrAI();
-      }
+      if (state && state.mode === 'online') WordNet.sendRematch();
+      else startLocalOrAI();
     });
 
-    // Game action buttons
     els.clearSelectionBtn.addEventListener('click', () => {
       selectedIndices = [];
       SoundFX.deselect();
@@ -1600,15 +1905,13 @@
       performPass(false);
     });
 
-    // Letter Picker modal
     $('closePickerBtn').addEventListener('click', () => {
       pickerTarget = null;
       closeModal(els.letterPickerModal);
     });
-    $('randomLetterBtn').addEventListener('click', () => handlePickerLetter(WordDict.randomLetter()));
-    $('vowelLetterBtn').addEventListener('click', () => handlePickerLetter(WordDict.randomVowel()));
+    $('randomLetterBtn').addEventListener('click', () => handlePickerLetter(WordDict.randomLetter(activeLang())));
+    $('vowelLetterBtn').addEventListener('click', () => handlePickerLetter(WordDict.randomVowel(activeLang())));
 
-    // Power-up buttons & Shop
     els.puHintBtn.addEventListener('click', () => handlePowerupClick('hint'));
     els.puBombBtn.addEventListener('click', () => handlePowerupClick('bomb'));
     els.puSwapBtn.addEventListener('click', () => handlePowerupClick('swap'));
@@ -1634,16 +1937,14 @@
       });
     });
 
-    // Keyboard shortcuts!
     document.addEventListener('keydown', (e) => {
-      // Letter picker open -> instant A-Z drop!
       if (!els.letterPickerModal.classList.contains('hidden')) {
         if (e.key === 'Escape') {
           pickerTarget = null;
           closeModal(els.letterPickerModal);
           return;
         }
-        if (/^[a-zA-Z]$/.test(e.key)) {
+        if (activeLang() === 'en' && /^[a-zA-Z]$/.test(e.key)) {
           e.preventDefault();
           handlePickerLetter(e.key.toUpperCase());
         }
@@ -1675,7 +1976,6 @@
       }
     });
 
-    // Keep lightning arcs aligned on window resize
     window.addEventListener('resize', () => {
       if (state && selectedIndices.length >= 2) {
         FX.drawStrikeLines(els.strikeSvg, els.gameGrid, selectedIndices, false);
@@ -1707,9 +2007,10 @@
   /* -------------------------------------------------------------------
      BOOT
      ------------------------------------------------------------------- */
+  buildLetterKeyboard();
+  buildTamilKeyboard();
   loadSettings();
   renderPlayerNameInputs();
-  buildLetterKeyboard();
   setupOnlineHandlers();
   bindEvents();
   applyInviteFromUrl();

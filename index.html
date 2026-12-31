@@ -11,7 +11,7 @@
   <title>Word Strike — 5×5 Drop &amp; Strike Word Game</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Lilita+One&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Lilita+One&family=Noto+Sans+Tamil:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -84,15 +84,24 @@
         <span class="mini-tile t-y">E</span>
       </div>
 
-      <p class="lobby-tagline">Drop letters on the 5×5 grid &bull; Strike scattered words to score!</p>
+      <p class="lobby-tagline" id="lobbyTagline">Drop letters on the 5×5 grid &bull; Strike scattered words to score!</p>
+
+      <!-- Language Selector -->
+      <div class="setup-section lang-section">
+        <div class="setup-label" id="labelLanguage">LANGUAGE / மொழி</div>
+        <div class="segmented-row" id="languageGroup">
+          <button type="button" class="pill-choice active" data-value="en">🇬🇧 English</button>
+          <button type="button" class="pill-choice" data-value="ta">தமிழ் (Tamil)</button>
+        </div>
+      </div>
 
       <!-- Setup Grid -->
       <div class="setup-section">
-        <div class="setup-label">PLAY MODE</div>
+        <div class="setup-label" id="labelPlayMode">PLAY MODE</div>
         <div class="segmented-row" id="opponentTypeGroup">
-          <button type="button" class="pill-choice active" data-value="local">👥 Pass &amp; Play</button>
-          <button type="button" class="pill-choice" data-value="ai">🤖 vs AI Bot</button>
-          <button type="button" class="pill-choice" data-value="online">🌐 Online Room</button>
+          <button type="button" class="pill-choice active" data-value="local" id="modeLocalBtn">👥 Pass &amp; Play</button>
+          <button type="button" class="pill-choice" data-value="ai" id="modeAiBtn">🤖 vs AI Bot</button>
+          <button type="button" class="pill-choice" data-value="online" id="modeOnlineBtn">🌐 Online Room</button>
         </div>
       </div>
 
@@ -380,6 +389,14 @@
       </div>
       <p class="picker-sub" id="letterPickerSub">Tap a letter or press A–Z on your keyboard!</p>
       <div class="letter-keyboard" id="letterKeyboard"></div>
+      <div class="tamil-keyboard hidden" id="tamilKeyboard">
+        <div class="ta-section-label" id="taFormsLabel">Choose form:</div>
+        <div class="ta-forms-bar" id="taFormsBar"></div>
+        <div class="ta-section-label" id="taVowelsLabel">உயிர் எழுத்துகள்</div>
+        <div class="ta-vowels-grid" id="taVowelsGrid"></div>
+        <div class="ta-section-label" id="taConsLabel">மெய் எழுத்துகள்</div>
+        <div class="ta-cons-grid" id="taConsGrid"></div>
+      </div>
       <div class="picker-footer">
         <button type="button" id="randomLetterBtn" class="btn btn-violet btn-sm">🎲 RANDOM</button>
         <button type="button" id="vowelLetterBtn" class="btn btn-yellow btn-sm">✨ VOWEL</button>
@@ -537,11 +554,33 @@
       <div class="settings-list">
         <div class="setting-row">
           <div>
-            <div class="setting-name">Sound Effects</div>
-            <div class="setting-desc">Cartoon pops, zaps &amp; victory chimes</div>
+            <div class="setting-name" id="labelSettingLang">Language</div>
+            <div class="setting-desc" id="descSettingLang">English or தமிழ் (Tamil)</div>
+          </div>
+          <select id="settingLanguage" class="styled-select">
+            <option value="en" selected>English</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" id="labelSettingSound">Sound Effects</div>
+            <div class="setting-desc" id="descSettingSound">Cartoon pops, zaps &amp; victory chimes</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="settingSound" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-name" id="labelSettingStrikeAfterDrop">Strike After Drop</div>
+            <div class="setting-desc" id="descSettingStrikeAfterDrop">Strike a word you just completed right away</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="settingStrikeAfterDrop" checked />
             <span class="slider"></span>
           </label>
         </div>
@@ -622,6 +661,7 @@
   </div>
 
   <!-- Scripts -->
+  <script src="js/i18n.js"></script>
   <script src="js/dictionary.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/effects.js"></script>

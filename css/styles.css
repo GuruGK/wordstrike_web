@@ -35,8 +35,8 @@
   --p4: #60b8ff;
 
   /* Fonts */
-  --font-display: 'Lilita One', 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
-  --font-body: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+  --font-display: 'Lilita One', 'Fredoka', 'Noto Sans Tamil', 'Trebuchet MS', system-ui, sans-serif;
+  --font-body: 'Fredoka', 'Noto Sans Tamil', 'Trebuchet MS', system-ui, sans-serif;
 
   /* Radii & Shadows */
   --radius-xl: 28px;
@@ -1931,6 +1931,123 @@ body {
   flex-direction: column;
   width: 100%;
   gap: 10px;
+}
+
+/* Tamil typography & compact uyirmei tile sizing */
+body.lang-ta {
+  --font-display: 'Noto Sans Tamil', 'Fredoka', sans-serif;
+  --font-body: 'Noto Sans Tamil', 'Fredoka', sans-serif;
+}
+body.lang-ta .ribbon-text {
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  font-size: clamp(1.15rem, 3.2vw, 1.7rem);
+}
+body.lang-ta .tile-letter {
+  font-size: clamp(1.08rem, 3.2vw, 1.72rem);
+  font-weight: 800;
+}
+body.lang-ta .preview-chip {
+  font-size: 1rem;
+  font-weight: 800;
+  min-width: 32px;
+}
+
+/* Just-dropped tile during "Strike After Drop" bonus phase! */
+.grid-cell.filled.bonus-ready-tile {
+  box-shadow:
+    0 0 0 4px var(--good-mint),
+    0 0 22px rgba(46, 230, 122, 0.95),
+    0 6px 0 #9f5900;
+  animation: bonusTileGlow 0.8s ease-in-out infinite alternate;
+}
+@keyframes bonusTileGlow {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+
+.turn-banner.bonus-mode {
+  background: linear-gradient(90deg, #16b85a 0%, #6817c8 55%, #b52dff 100%);
+  border-color: var(--yellow-light);
+  box-shadow: 0 0 0 2.5px var(--violet-darkest), 0 0 20px rgba(46, 230, 122, 0.65);
+}
+
+/* End-turn highlight button during Strike-After-Drop */
+.btn-end-turn {
+  background: linear-gradient(180deg, #ff70a6 0%, #b5179e 58%, #7209b7 100%) !important;
+  border-color: var(--yellow-light) !important;
+}
+
+/* Tamil Keyboard Picker */
+.tamil-keyboard {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ta-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--yellow-light);
+  letter-spacing: 0.4px;
+  text-align: center;
+  margin-top: 2px;
+}
+.ta-forms-bar {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  background: rgba(25, 2, 56, 0.55);
+  border: 2px solid var(--yellow-light);
+  border-radius: 14px;
+  padding: 6px;
+}
+.ta-vowels-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+.ta-cons-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+.ta-key {
+  min-height: 40px;
+  border-radius: 10px;
+  border: 2px solid var(--white);
+  font-family: 'Noto Sans Tamil', sans-serif;
+  font-weight: 800;
+  font-size: 1.05rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, filter 0.1s ease;
+  touch-action: manipulation;
+}
+.ta-key:hover { transform: translateY(-1px) scale(1.06); filter: brightness(1.08); }
+.ta-key:active { transform: translateY(2px) scale(0.95); }
+.ta-key.vowel {
+  background: linear-gradient(180deg, #e580ff 0%, #a530eb 60%, #6d0fb8 100%);
+  color: var(--white);
+  box-shadow: 0 3px 0 #3f0670;
+}
+.ta-key.cons {
+  background: linear-gradient(180deg, #fff67a 0%, #ffd017 60%, #f09a00 100%);
+  color: var(--violet-darkest);
+  box-shadow: 0 3px 0 #9f5900;
+}
+.ta-key.cons.active {
+  background: linear-gradient(180deg, #4df590 0%, #16b85a 100%);
+  color: #083318;
+  box-shadow: 0 0 12px rgba(46, 230, 122, 0.8), 0 3px 0 #0d6d34;
+}
+.ta-key.form {
+  background: linear-gradient(180deg, #fff9c4 0%, #ffdd2e 65%, #f2a900 100%);
+  color: var(--violet-darkest);
+  box-shadow: 0 2.5px 0 #9f5900;
+  font-size: 1.08rem;
 }
 
 /* =====================================================================

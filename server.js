@@ -43,18 +43,30 @@ function makeRoomCode() {
   return rooms.has(code) ? makeRoomCode() : code;
 }
 
-function createStarterGrid(enabled) {
+function createStarterGrid(enabled, language = 'en') {
   const grid = Array(25).fill(null);
   if (!enabled) return grid;
-  const vowels = 'AEIOU';
-  const consA = 'RSTLNCDPM';
-  const consB = 'TSNRGBHFK';
-  const letters = [
-    vowels[Math.floor(Math.random() * vowels.length)],
-    vowels[Math.floor(Math.random() * vowels.length)],
-    consA[Math.floor(Math.random() * consA.length)],
-    consB[Math.floor(Math.random() * consB.length)]
-  ];
+  let letters;
+  if (language === 'ta') {
+    const taV = ['அ', 'இ', 'உ', 'ஆ', 'ஓ'];
+    const taC = ['க', 'ம', 'ப', 'த', 'ந', 'ல', 'வ', 'ர', 'ச', 'ல்', 'ம்', 'ன்'];
+    letters = [
+      taV[Math.floor(Math.random() * taV.length)],
+      taC[Math.floor(Math.random() * taC.length)],
+      taC[Math.floor(Math.random() * taC.length)],
+      taC[Math.floor(Math.random() * taC.length)]
+    ];
+  } else {
+    const vowels = 'AEIOU';
+    const consA = 'RSTLNCDPM';
+    const consB = 'TSNRGBHFK';
+    letters = [
+      vowels[Math.floor(Math.random() * vowels.length)],
+      vowels[Math.floor(Math.random() * vowels.length)],
+      consA[Math.floor(Math.random() * consA.length)],
+      consB[Math.floor(Math.random() * consB.length)]
+    ];
+  }
   const indices = Array.from({ length: 25 }, (_, i) => i);
   for (let i = indices.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -148,11 +160,13 @@ function handleMessage(client, rawText) {
         code,
         hostId: client.id,
         config: msg.config || {
+          language: 'en',
           gameRule: 'points',
           targetPoints: 25,
           timedSeconds: 120,
           powerups: true,
           starterLetters: true,
+          strikeAfterDrop: true,
           turnTimer: 0,
           minWordLen: 3,
           allowDuplicates: true,
@@ -231,7 +245,7 @@ function handleMessage(client, rawText) {
       }
       room.started = true;
       room.currentTurnIdx = 0;
-      const grid = createStarterGrid(Boolean(room.config.starterLetters));
+      const grid = createStarterGrid(Boolean(room.config.starterLetters), room.config.language || 'en');
       broadcastRoom(room, {
         type: 'game_started',
         code: room.code,
@@ -255,7 +269,13 @@ function handleMessage(client, rawText) {
         return;
       }
 
-      if (actionType === 'drop' || actionType === 'strike' || actionType === 'pass') {
+      // Drop with holdTurn=true keeps the turn on the same player so they can Strike After Drop!
+      if (
+        (actionType === 'drop' && !msg.action.holdTurn) ||
+        actionType === 'strike' ||
+        actionType === 'pass' ||
+        actionType === 'end_turn'
+      ) {
         room.currentTurnIdx = (room.currentTurnIdx + 1) % room.players.length;
       }
 
