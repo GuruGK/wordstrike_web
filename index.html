@@ -42,6 +42,57 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- =========================================================
+       LEFT-SIDE SLIDE-OUT GAME MENU (Strap + Drawer)
+       ========================================================= -->
+  <button type="button" id="gamesMenuStrap" class="games-menu-strap" aria-label="Open games menu" aria-expanded="false" aria-controls="gamesDrawer" title="Games Menu">
+    <span class="strap-icon">🎮</span>
+    <span class="strap-chevron" aria-hidden="true">›</span>
+  </button>
+
+  <div id="gamesDrawerBackdrop" class="games-drawer-backdrop hidden" aria-hidden="true"></div>
+
+  <aside id="gamesDrawer" class="games-drawer" aria-label="Games menu" aria-hidden="true">
+    <div class="games-drawer-header">
+      <span class="games-drawer-title">🎮 GAMES</span>
+      <button type="button" id="closeGamesDrawerBtn" class="games-drawer-close" aria-label="Close games menu">×</button>
+    </div>
+
+    <nav class="games-drawer-list">
+      <button type="button" class="game-nav-card active" data-game="word_strike">
+        <span class="game-nav-icon ws-icon">⚡</span>
+        <span class="game-nav-meta">
+          <span class="game-nav-name">Word Strike</span>
+          <span class="game-nav-desc">5×5 Drop &amp; Strike Words</span>
+        </span>
+        <span class="game-nav-badge">PLAYING</span>
+      </button>
+
+      <button type="button" class="game-nav-card" data-game="dots_boxes">
+        <span class="game-nav-icon db-icon" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="26" height="26">
+            <rect x="7" y="7" width="22" height="22" rx="4" fill="#dbeafe" stroke="#2563eb" stroke-width="3.5" stroke-dasharray="22 22"/>
+            <line x1="7" y1="29" x2="29" y2="29" stroke="#ef4444" stroke-width="3.5" stroke-linecap="round"/>
+            <line x1="29" y1="7" x2="29" y2="29" stroke="#ef4444" stroke-width="3.5" stroke-linecap="round"/>
+            <circle cx="7" cy="7" r="3.6" fill="#29045c"/>
+            <circle cx="29" cy="7" r="3.6" fill="#29045c"/>
+            <circle cx="7" cy="29" r="3.6" fill="#29045c"/>
+            <circle cx="29" cy="29" r="3.6" fill="#29045c"/>
+          </svg>
+        </span>
+        <span class="game-nav-meta">
+          <span class="game-nav-name">Dots &amp; Boxes</span>
+          <span class="game-nav-desc">2P Connect Dots &amp; Claim</span>
+        </span>
+        <span class="game-nav-badge">NEW</span>
+      </button>
+    </nav>
+
+    <div class="games-drawer-footer">
+      More games coming soon!
+    </div>
+  </aside>
+
+  <!-- =========================================================
        SCREEN 1: CLEAN HOME LOBBY (Zero overlapping icons!)
        ========================================================= -->
   <main id="lobbyScreen" class="screen lobby-screen active">
@@ -763,6 +814,202 @@
     </div>
   </div>
 
+  <!-- =========================================================
+       GAME 2: DOTS & BOXES (Blue vs Red)
+       ========================================================= -->
+  <section id="dbLobbyScreen" class="screen lobby-screen db-screen">
+    <header class="lobby-top-bar">
+      <div class="db-brand-chip">🔵 vs 🔴</div>
+      <div class="top-corner-actions">
+        <button type="button" id="soundToggleDbLobby" class="icon-badge-btn small" title="Toggle Sound" aria-label="Toggle Sound">
+          <span class="icon-glyph">🔊</span>
+        </button>
+        <button type="button" id="dbHowToBtnLobby" class="icon-badge-btn small" title="How to Play" aria-label="How to Play">
+          <span class="icon-glyph">?</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="lobby-card glass-panel db-lobby-card">
+      <div class="ribbon-banner ribbon-violet lobby-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text">DOTS &amp; BOXES</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+
+      <!-- Crisp mini preview -->
+      <div class="db-hero-preview" aria-hidden="true">
+        <svg viewBox="0 0 132 76" width="150" height="86">
+          <rect x="20" y="14" width="44" height="44" rx="6" fill="rgba(59,130,246,0.28)" />
+          <text x="42" y="42" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="20" fill="#1d4ed8">B</text>
+          <rect x="64" y="14" width="44" height="44" rx="6" fill="rgba(239,68,68,0.26)" />
+          <text x="86" y="42" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="20" fill="#b91c1c">R</text>
+          <line x1="20" y1="14" x2="64" y2="14" stroke="#2563eb" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="20" y1="14" x2="20" y2="58" stroke="#2563eb" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="20" y1="58" x2="64" y2="58" stroke="#2563eb" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="64" y1="14" x2="64" y2="58" stroke="#2563eb" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="64" y1="14" x2="108" y2="14" stroke="#ef4444" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="108" y1="14" x2="108" y2="58" stroke="#ef4444" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="64" y1="58" x2="108" y2="58" stroke="#ef4444" stroke-width="5.5" stroke-linecap="round"/>
+          <circle cx="20" cy="14" r="6" fill="#29045c" stroke="#fff" stroke-width="2"/>
+          <circle cx="64" cy="14" r="6" fill="#29045c" stroke="#fff" stroke-width="2"/>
+          <circle cx="108" cy="14" r="6" fill="#29045c" stroke="#fff" stroke-width="2"/>
+          <circle cx="20" cy="58" r="6" fill="#29045c" stroke="#fff" stroke-width="2"/>
+          <circle cx="64" cy="58" r="6" fill="#29045c" stroke="#fff" stroke-width="2"/>
+          <circle cx="108" cy="58" r="6" fill="#29045c" stroke="#fff" stroke-width="2"/>
+        </svg>
+      </div>
+
+      <p class="lobby-tagline">Connect dots, close the 4th side to claim a box &amp; earn a bonus turn!</p>
+
+      <div class="lr-list">
+        <div class="lr-row">
+          <span class="lr-label">Mode</span>
+          <div class="lr-control compact-pills" id="dbModeGroup">
+            <button type="button" class="pill-choice active" data-value="local">Pass &amp; Play</button>
+            <button type="button" class="pill-choice" data-value="ai">vs AI</button>
+          </div>
+        </div>
+
+        <div class="lr-row">
+          <span class="lr-label">Boxes</span>
+          <div class="lr-control compact-pills" id="dbSizeGroup">
+            <button type="button" class="mini-choice" data-value="3">3×3</button>
+            <button type="button" class="mini-choice active" data-value="4">4×4</button>
+            <button type="button" class="mini-choice" data-value="5">5×5</button>
+            <button type="button" class="mini-choice" data-value="6">6×6</button>
+          </div>
+        </div>
+
+        <div class="lr-row hidden" id="dbAiDiffRow">
+          <span class="lr-label">AI Level</span>
+          <div class="lr-control compact-pills" id="dbAiDiffGroup">
+            <button type="button" class="pill-choice" data-value="easy">Chill</button>
+            <button type="button" class="pill-choice active" data-value="medium">Clever</button>
+            <button type="button" class="pill-choice" data-value="hard">Master</button>
+          </div>
+        </div>
+
+        <div class="lr-row db-names-row">
+          <label class="db-name-field blue">
+            <span class="db-color-dot blue"></span>
+            <input type="text" id="dbNameP1" maxlength="12" value="Player 1" placeholder="Guru" aria-label="Blue player name" />
+          </label>
+          <label class="db-name-field red" id="dbNameP2Wrap">
+            <span class="db-color-dot red"></span>
+            <input type="text" id="dbNameP2" maxlength="12" value="Player 2" placeholder="Friend" aria-label="Red player name" />
+          </label>
+        </div>
+      </div>
+
+      <button type="button" id="dbStartBtn" class="btn btn-yellow btn-lg btn-pulse home-action-btn">
+        ⚡ START GAME
+      </button>
+    </div>
+  </section>
+
+  <section id="dbGameScreen" class="screen game-screen minimal-game db-screen">
+    <header class="game-hud db-hud">
+      <button type="button" id="dbHomeBtn" class="icon-badge-btn small" title="Setup" aria-label="Dots and Boxes Setup">
+        <span class="icon-glyph">🏠</span>
+      </button>
+
+      <div class="db-scoreboard">
+        <div class="db-score-pill blue active-turn" id="dbCardP1">
+          <span class="db-color-dot blue"></span>
+          <span class="db-player-name" id="dbLabelP1">Player 1</span>
+          <span class="db-player-score" id="dbScoreP1">0</span>
+        </div>
+        <div class="db-score-pill red" id="dbCardP2">
+          <span class="db-color-dot red"></span>
+          <span class="db-player-name" id="dbLabelP2">Player 2</span>
+          <span class="db-player-score" id="dbScoreP2">0</span>
+        </div>
+      </div>
+
+      <div class="db-hud-actions">
+        <button type="button" id="dbHowToBtnGame" class="icon-badge-btn small" title="How to Play" aria-label="How to Play">
+          <span class="icon-glyph">?</span>
+        </button>
+        <button type="button" id="dbRestartBtn" class="icon-badge-btn small" title="Restart" aria-label="Restart Match">
+          <span class="icon-glyph">🔄</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="db-status-strip p-blue" id="dbStatusStrip">
+      <span id="dbStatusText">🔵 Player 1's Turn — Draw a line!</span>
+      <span class="db-remaining-chip" id="dbRemainingChip">16 left</span>
+    </div>
+
+    <div class="db-board-arena">
+      <div class="db-board-shell" id="dbBoardShell">
+        <svg id="dbBoardSvg" class="db-board-svg" role="application" aria-label="Dots and Boxes board"></svg>
+      </div>
+
+      <div class="db-footer-actions">
+        <button type="button" id="soundToggleDbGame" class="btn btn-violet btn-sm">
+          <span class="icon-glyph">🔊</span> Sound
+        </button>
+        <button type="button" id="dbNewMatchBtn" class="btn btn-yellow btn-sm">
+          🔄 New Board
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODAL: DOTS & BOXES HOW TO PLAY -->
+  <div id="dbHowToModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dbHowToTitle">
+    <div class="modal-card info-card glass-panel">
+      <button type="button" class="modal-close-btn" id="closeDbHowToBtn" aria-label="Close">×</button>
+      <div class="ribbon-banner ribbon-violet modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text" id="dbHowToTitle">HOW TO PLAY</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+      <div class="rules-list">
+        <div class="rule-row"><span class="rule-num">1</span><div><strong>Blue vs Red:</strong> Two players take turns drawing horizontal or vertical lines between dots.</div></div>
+        <div class="rule-row"><span class="rule-num">2</span><div><strong>Claim a Box:</strong> Complete the <strong>4th side</strong> of a square to claim it in your color and score <strong>+1</strong>!</div></div>
+        <div class="rule-row"><span class="rule-num">3</span><div><strong>Bonus Turn:</strong> Completing a box immediately gives you <strong>another turn</strong>! Chain multiple boxes in a row!</div></div>
+        <div class="rule-row"><span class="rule-num">4</span><div><strong>Strategy Tip:</strong> Avoid drawing the 3rd side of a box unless you're setting up a clever chain trap.</div></div>
+        <div class="rule-row"><span class="rule-num">5</span><div><strong>Win:</strong> When all lines are drawn, the player with the <strong>most boxes</strong> wins!</div></div>
+      </div>
+      <button type="button" id="dbGotItBtn" class="btn btn-yellow btn-md">GOT IT!</button>
+    </div>
+  </div>
+
+  <!-- MODAL: DOTS & BOXES VICTORY -->
+  <div id="dbVictoryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dbVictoryTitle">
+    <div class="modal-card victory-card glass-panel">
+      <div class="ribbon-banner ribbon-yellow modal-ribbon">
+        <div class="ribbon-tail left"></div>
+        <div class="ribbon-body">
+          <span class="ribbon-text dark" id="dbVictoryTitle">MATCH COMPLETE!</span>
+        </div>
+        <div class="ribbon-tail right"></div>
+      </div>
+
+      <div class="victory-stars" id="dbVictoryStars">
+        <svg class="star-svg side" viewBox="0 0 64 64"><path d="M32 4l8.8 18.2L60 25l-14 13.7L49.5 58 32 48.6 14.5 58 18 38.7 4 25l19.2-2.8z"/></svg>
+        <svg class="star-svg center" viewBox="0 0 64 64"><path d="M32 4l8.8 18.2L60 25l-14 13.7L49.5 58 32 48.6 14.5 58 18 38.7 4 25l19.2-2.8z"/></svg>
+        <svg class="star-svg side" viewBox="0 0 64 64"><path d="M32 4l8.8 18.2L60 25l-14 13.7L49.5 58 32 48.6 14.5 58 18 38.7 4 25l19.2-2.8z"/></svg>
+      </div>
+
+      <div class="winner-banner" id="dbWinnerBanner">🔵 Player 1 Wins!</div>
+
+      <div class="victory-standings" id="dbVictoryStandings"></div>
+
+      <div class="victory-actions">
+        <button type="button" id="dbVictoryHomeBtn" class="btn btn-violet btn-md">SETUP</button>
+        <button type="button" id="dbVictoryReplayBtn" class="btn btn-yellow btn-md">🔄 REPLAY</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts -->
   <script src="js/i18n.js"></script>
   <script src="js/dictionary.js"></script>
@@ -771,5 +1018,6 @@
   <script src="js/ai.js"></script>
   <script src="js/network.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/dots-boxes.js"></script>
 </body>
 </html>

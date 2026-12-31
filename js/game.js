@@ -15,6 +15,7 @@
   const POWERUP_COSTS = { hint: 4, bomb: 5, swap: 5 };
   const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
   const VOWEL_SET = new Set(['A', 'E', 'I', 'O', 'U']);
+  const SESSION_KEY = 'word_strike_session';
 
   // Persisted settings
   const settings = {
@@ -446,6 +447,352 @@
     } catch (_) {}
   }
 
+  function clearSessionState() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch (_) {}
+  }
+
+  function saveSessionState() {
+    try {
+      // Do not overwrite/clear Word Strike session while another game is active in the drawer
+      if (sessionStorage.getItem('word_strike_active_game') === 'dots_boxes') {
+        return;
+      }
+      if (els.waitingRoomScreen?.classList.contains('active')) {
+        const roomCode = WordNet.getRoomCode() || els.displayRoomCode?.textContent?.trim();
+        if (roomCode && roomCode !== '----') {
+          sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+            screen: 'waiting',
+            roomCode,
+            language: activeLang(),
+            savedAt: Date.now()
+          }));
+          return;
+        }
+      }
+
+      if (state && els.gameScreen?.classList.contains('active') && !state.gameOver) {
+        if (state.mode === 'online') {
+          const roomCode = WordNet.getRoomCode() || state.roomCode;
+          if (roomCode) {
+            sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+              screen: 'online_game',
+              roomCode,
+              language: state.language,
+              savedAt: Date.now()
+            }));
+          }
+          return;
+        }
+
+        const serializedState = {
+          ...state,
+          usedWords: Array.from(state.usedWords || [])
+        };
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          screen: 'game',
+          savedAt: Date.now(),
+          lobby: {
+            ...lobby,
+            names: [...lobby.names]
+          },
+          state: serializedState
+        }));
+        return;
+      }
+
+      clearSessionState();
+    } catch (_) {}
+  }
+
+  function mountGameScreenUI(lang) {
+    closeModal(els.victoryModal);
+    closeModal(els.pauseModal);
+    closeModal(els.shopModal);
+    closeModal(els.letterPickerModal);
+    closeModal(els.customGameModal);
+    closeModal(els.onlineGameModal);
+    closeModal(els.toolsModal);
+    showScreen(els.gameScreen);
+
+    // Build 5x5 grid DOM BEFORE applyLanguage() triggers renderAll()! (Fixes Tamil invisible grid bug)
+    buildGridDOM();
+    applyLanguage(lang);
+
+    els.powerupsPanel.classList.toggle('hidden', !state.powerupsEnabled);
+    els.shopBtnGame.classList.toggle('hidden', !state.powerupsEnabled);
+    els.mixitOverlay?.classList.add('hidden');
+    els.mixitClueBar?.classList.add('hidden');
+
+    if (state.mode === 'online') {
+      els.liveRoomBadge.classList.remove('hidden');
+      els.liveRoomCodeText.textContent = WordNet.getRoomCode() || state.roomCode || 'LIVE';
+    } else {
+      els.liveRoomBadge.classList.add('hidden');
+    }
+    els.toolsLiveDot?.classList.toggle('hidden', state.mode !== 'online');
+  }
+
+  function restoreLocalGameState(saved) {
+    if (!saved || !saved.state || saved.state.gameOver) return false;
+    stopAllTimers();
+    selectedIndices = [];
+    hintIndices = [];
+    armedPowerup = null;
+    pickerTarget = null;
+    paused = false;
+    isAnimating = false;
+
+    if (saved.lobby && typeof saved.lobby === 'object') {
+      Object.assign(lobby, saved.lobby);
+      if (Array.isArray(saved.lobby.names)) {
+        lobby.names = [...saved.lobby.names];
+      }
+      renderPlayerNameInputs();
+    }
+
+    const s = saved.state;
+    const lang = s.language || lobby.language || 'en';
+    I18N.setLang(lang);
+
+    state = {
+      ...s,
+      language: lang,
+      grid: Array.isArray(s.grid) && s.grid.length === 25 ? [...s.grid] : Array(25).fill(null),
+      players: Array.isArray(s.players) ? s.players.map(p => ({
+        ...p,
+        powerups: { hint: 1, bomb: 1, swap: 1, ...(p.powerups || {}) }
+      })) : [],
+      history: Array.isArray(s.history) ? [...s.history] : [],
+      usedWords: new Set(Array.isArray(s.usedWords) ? s.usedWords : [])
+    };
+
+    if (!state.players.length) {
+      state = null;
+      return false;
+    }
+
+    mountGameScreenUI(lang);
+    renderAll();
+
+    if (state.gameRule === 'mixit') {
+      if (state.mixPhase === 'pick') {
+        applyMixItRoundPick({
+          round: Math.max(1, state.mixRound),
+          totalRounds: state.mixitRounds,
+          setterId: state.mixSetterId,
+          setterName: state.mixSetterName
+        });
+      } else if (state.mixPhase === 'guess') {
+        const savedHint = state.mixHintChar;
+        const savedTimer = Math.max(1, Number(state.mixRoundTimer || 60));
+        els.mixitOverlay.classList.add('hidden');
+        state.mixHintChar = savedHint;
+        updateMixItClueBar();
+        startMixItCountdown(savedTimer, () => {
+          if (state.mode !== 'online') {
+            finishMixItLocalRound({ reason: 'timeout' });
+          }
+        });
+        if (state.mode === 'ai') {
+          const setter = state.players.find(p => p.id === state.mixSetterId);
+          if (setter && !setter.isAI) {
+            const delay = lobby.aiDifficulty === 'hard' ? 10000 : lobby.aiDifficulty === 'medium' ? 18000 : 28000;
+            mixitNextTimer = setTimeout(() => {
+              if (!state || state.gameOver || state.mixPhase !== 'guess') return;
+              const aiPlayer = state.players.find(p => p.isAI);
+              if (aiPlayer) {
+                aiPlayer.score += 1;
+                aiPlayer.strikes += 1;
+                finishMixItLocalRound({
+                  winnerId: aiPlayer.id,
+                  winnerName: aiPlayer.name,
+                  reason: 'found'
+                });
+              }
+            }, Math.min(delay, savedTimer * 1000));
+          }
+        }
+      } else if (state.mixPhase === 'result') {
+        setText(els.mixitResultBadge, I18N.t('mixitRoundBadge', Math.max(1, state.mixRound), state.mixitRounds));
+        setText(els.mixitResultTitle, state.mixRoundReason === 'found' && state.mixRoundWinnerName
+          ? I18N.t('mixitFound', state.mixRoundWinnerName)
+          : I18N.t('mixitTimeUp'));
+        setText(els.mixitRevealedWord, state.mixSecretWord || '—');
+        setText(els.mixitResultSub, I18N.t('mixitNextRound'));
+        showMixItPanel(els.mixitResultPanel);
+        mixitNextTimer = setTimeout(() => {
+          if (!state || state.gameOver) return;
+          startMixItLocalRound(state.mixRound + 1);
+        }, 1600);
+      } else {
+        startMixItLocalRound(1);
+      }
+      saveSessionState();
+      return true;
+    }
+
+    startTimers(true);
+    if (state.gameRule === 'timed' && state.remainingSeconds <= 0) {
+      endGame(I18N.t('timeUp'));
+      return true;
+    }
+    if (currentPlayer()?.isAI) {
+      if (state.bonusDropIndex >= 0) scheduleAIBonusStrike(state.bonusDropIndex);
+      else scheduleAITurn();
+    }
+    saveSessionState();
+    return true;
+  }
+
+  function restoreOnlineGameState(msg) {
+    const gs = msg.gameState;
+    if (!gs) return;
+    stopAllTimers();
+    selectedIndices = [];
+    hintIndices = [];
+    armedPowerup = null;
+    pickerTarget = null;
+    paused = false;
+    isAnimating = false;
+
+    const lang = gs.language || msg.config?.language || 'en';
+    I18N.setLang(lang);
+
+    state = {
+      mode: 'online',
+      roomCode: msg.code,
+      language: lang,
+      gameRule: gs.gameRule,
+      targetPoints: gs.targetPoints,
+      timedSeconds: gs.timedSeconds,
+      mixitRounds: Number(gs.mixitRounds || 10),
+      remainingSeconds: gs.remainingSeconds !== undefined ? gs.remainingSeconds : gs.timedSeconds,
+      turnTimerMax: gs.turnTimerMax || 0,
+      turnRemaining: gs.turnTimerMax || 0,
+      minWordLen: gs.minWordLen || (lang === 'ta' ? 2 : 3),
+      allowDuplicates: gs.allowDuplicates !== undefined ? gs.allowDuplicates : true,
+      houseRules: Boolean(gs.houseRules),
+      strikeAfterDrop: gs.strikeAfterDrop !== undefined ? Boolean(gs.strikeAfterDrop) : true,
+      powerupsEnabled: Boolean(gs.powerupsEnabled),
+      starterLetters: Boolean(gs.starterLetters),
+      grid: Array.isArray(gs.grid) && gs.grid.length === 25 ? [...gs.grid] : Array(25).fill(null),
+      mixRound: gs.mixRound || 0,
+      mixPhase: gs.mixPhase || null,
+      mixSetterId: gs.mixSetterId || null,
+      mixSetterName: gs.mixSetterName || '',
+      mixWordLen: gs.mixWordLen || 0,
+      mixSecretWord: gs.mixSecretWord || null,
+      mixHintChar: gs.mixHintChar || null,
+      mixRoundTimer: gs.mixRoundTimer !== undefined ? gs.mixRoundTimer : 60,
+      players: (gs.players || msg.players || []).map((p, i) => ({
+        id: p.id,
+        name: p.name || DEFAULT_NAMES[i],
+        color: p.color || PLAYER_COLORS[i % PLAYER_COLORS.length],
+        isAI: false,
+        score: p.score || 0,
+        coins: p.coins || 0,
+        strikes: p.strikes || 0,
+        powerups: { hint: 1, bomb: 1, swap: 1, ...(p.powerups || {}) }
+      })),
+      currentIdx: Math.max(0, Math.min(gs.currentIdx || 0, (gs.players || msg.players || []).length - 1)),
+      bonusDropIndex: gs.bonusDropIndex !== undefined ? gs.bonusDropIndex : -1,
+      lastDropIndex: gs.lastDropIndex !== undefined ? gs.lastDropIndex : -1,
+      lastDropColor: gs.lastDropColor || null,
+      history: Array.isArray(gs.history) ? [...gs.history] : [],
+      usedWords: new Set(Array.isArray(gs.usedWords) ? gs.usedWords : []),
+      bestWord: gs.bestWord || '',
+      bestWordLen: gs.bestWordLen || 0,
+      totalStrikes: gs.totalStrikes || 0,
+      gameOver: Boolean(gs.gameOver)
+    };
+
+    mountGameScreenUI(lang);
+    renderAll();
+
+    if (state.gameOver) {
+      endGame(I18N.t('matchComplete'));
+      return;
+    }
+
+    if (state.gameRule === 'mixit') {
+      if (state.mixPhase === 'pick') {
+        applyMixItRoundPick({
+          round: state.mixRound,
+          totalRounds: state.mixitRounds,
+          setterId: state.mixSetterId,
+          setterName: state.mixSetterName
+        });
+      } else if (state.mixPhase === 'guess') {
+        const hintChar = state.mixHintChar;
+        const remaining = Math.max(1, Number(state.mixRoundTimer || 60));
+        els.mixitOverlay.classList.add('hidden');
+        state.mixHintChar = hintChar;
+        updateMixItClueBar();
+        startMixItCountdown(remaining, null);
+      } else if (state.mixPhase === 'result') {
+        setText(els.mixitResultBadge, I18N.t('mixitRoundBadge', state.mixRound, state.mixitRounds));
+        setText(els.mixitResultTitle, gs.mixRoundReason === 'found' && gs.mixRoundWinnerName
+          ? I18N.t('mixitFound', gs.mixRoundWinnerName)
+          : I18N.t('mixitTimeUp'));
+        setText(els.mixitRevealedWord, gs.mixSecretWord || '—');
+        setText(els.mixitResultSub, I18N.t('mixitNextRound'));
+        showMixItPanel(els.mixitResultPanel);
+      }
+      saveSessionState();
+      return;
+    }
+
+    startTimers();
+    if (state.gameRule === 'timed' && state.remainingSeconds <= 0) {
+      endGame(I18N.t('timeUp'));
+      return;
+    }
+    saveSessionState();
+  }
+
+  function restoreSessionState() {
+    try {
+      if (sessionStorage.getItem('word_strike_active_game') === 'dots_boxes') {
+        return true;
+      }
+    } catch (_) {}
+    let saved = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+    } catch (_) {
+      return false;
+    }
+    if (!saved || typeof saved !== 'object') return false;
+
+    if (saved.screen === 'game') {
+      const ok = restoreLocalGameState(saved);
+      if (!ok) clearSessionState();
+      return ok;
+    }
+
+    if ((saved.screen === 'waiting' || saved.screen === 'online_game') && saved.roomCode) {
+      if (saved.language) applyLanguage(saved.language);
+      showToast(`Reconnecting to room ${saved.roomCode}...`, 2600);
+      WordNet.connect()
+        .then(() => {
+          if (!WordNet.rejoinRoom(saved.roomCode)) {
+            clearSessionState();
+            showToast('Could not reconnect to room.');
+          }
+        })
+        .catch(() => {
+          clearSessionState();
+          showToast('Could not reconnect to server.');
+        });
+      return true;
+    }
+
+    clearSessionState();
+    return false;
+  }
+
   function syncSettingsUI() {
     if (els.settingLanguage) els.settingLanguage.value = settings.language;
     els.settingSound.checked = settings.sound;
@@ -669,6 +1016,7 @@
 
     state = {
       mode,
+      roomCode: mode === 'online' ? (WordNet.getRoomCode() || null) : null,
       language: lang,
       gameRule: config.gameRule,
       targetPoints: config.targetPoints,
@@ -715,43 +1063,19 @@
       gameOver: false
     };
 
-    closeModal(els.victoryModal);
-    closeModal(els.pauseModal);
-    closeModal(els.shopModal);
-    closeModal(els.letterPickerModal);
-    showScreen(els.gameScreen);
-
-    // Build 5x5 grid DOM BEFORE applyLanguage() triggers renderAll()! (Fixes Tamil invisible grid bug)
-    buildGridDOM();
-    applyLanguage(lang);
-
-    els.powerupsPanel.classList.toggle('hidden', !state.powerupsEnabled);
-    els.shopBtnGame.classList.toggle('hidden', !state.powerupsEnabled);
-    els.mixitOverlay?.classList.add('hidden');
-    els.mixitClueBar?.classList.add('hidden');
-
-    if (state.mode === 'online') {
-      els.liveRoomBadge.classList.remove('hidden');
-      els.liveRoomCodeText.textContent = WordNet.getRoomCode() || 'LIVE';
-    } else {
-      els.liveRoomBadge.classList.add('hidden');
-    }
-
-    // Safe guards in case elements live inside Tools modal
-    if (state) {
-      els.toolsLiveDot?.classList.toggle('hidden', state.mode !== 'online');
-    }
-
+    mountGameScreenUI(lang);
     renderAll();
 
     if (state.gameRule === 'mixit') {
       if (state.mode !== 'online') {
         startMixItLocalRound(1);
       }
+      saveSessionState();
       return;
     }
 
     startTimers();
+    saveSessionState();
 
     FX.callout(state.gameRule === 'timed' ? I18N.callout('startTimed') : I18N.callout('startPoints'));
     if (currentPlayer().isAI) {
@@ -812,7 +1136,7 @@
     aiTimerHandle = null;
   }
 
-  function startTimers() {
+  function startTimers(preserveTurnTimer = false) {
     clearInterval(gameTimerHandle);
     clearInterval(turnTimerHandle);
     if (!state || state.gameOver) return;
@@ -827,16 +1151,18 @@
       }, 1000);
     }
 
-    resetTurnTimer();
+    resetTurnTimer(preserveTurnTimer);
   }
 
-  function resetTurnTimer() {
+  function resetTurnTimer(preserveRemaining = false) {
     clearInterval(turnTimerHandle);
     if (!state || state.gameOver || !state.turnTimerMax || state.turnTimerMax <= 0) {
       els.turnTimerPill.classList.add('hidden');
       return;
     }
-    state.turnRemaining = state.turnTimerMax;
+    if (!preserveRemaining || !state.turnRemaining || state.turnRemaining <= 0) {
+      state.turnRemaining = state.turnTimerMax;
+    }
     els.turnTimerPill.classList.remove('hidden');
     updateTurnTimerPill();
 
@@ -1440,6 +1766,7 @@
       state.bonusDropIndex = index;
       renderAll({ animateDropIdx: index });
       resetTurnTimer();
+      saveSessionState();
       SoundFX.hint();
       if (!p.isAI && (state.mode !== 'online' || p.id === myOnlineId)) {
         showToast(I18N.t('toastWordReady'), 2800);
@@ -1572,6 +1899,7 @@
       if (state.bonusDropIndex === index) state.bonusDropIndex = -1;
       showToast(I18N.t('toastBombed'));
       renderAll();
+      saveSessionState();
     }, 340);
   }
 
@@ -1589,6 +1917,7 @@
 
     SoundFX.swap();
     renderAll({ animateDropIdx: index });
+    saveSessionState();
     const cell = els.gameGrid.children[index];
     FX.burstElement(cell, 20, { speed: 5.5, size: 6, colors: ['#cf63ff', '#fff36b', '#ffffff'] });
     showToast(I18N.t('toastSwapped', letter));
@@ -1607,6 +1936,7 @@
     renderPowerups();
     renderScoreboard();
     updateShopModal();
+    saveSessionState();
   }
 
   function advanceTurn(renderOpts = {}) {
@@ -1615,6 +1945,7 @@
     state.currentIdx = (state.currentIdx + 1) % state.players.length;
     renderAll(renderOpts);
     resetTurnTimer();
+    saveSessionState();
 
     if (currentPlayer().isAI) {
       scheduleAITurn();
@@ -1720,6 +2051,7 @@
         return;
       }
       p.powerups.hint -= 1;
+      if (state.mode === 'online') WordNet.sendAction({ type: 'hint' });
       const pick = found[0];
       hintIndices = pick.indices;
       closeModal(els.toolsModal);
@@ -1728,6 +2060,7 @@
       renderGrid();
       renderPowerups();
       renderScoreboard();
+      saveSessionState();
       return;
     }
 
@@ -1775,6 +2108,7 @@
   function endGame(reasonTitle) {
     if (!state || state.gameOver) return;
     state.gameOver = true;
+    clearSessionState();
     stopAllTimers();
     armedPowerup = null;
     selectedIndices = [];
@@ -1900,6 +2234,9 @@
     state.mixSecretWord = null;
     state.mixHintChar = null;
     state.mixWordLen = 0;
+    state.mixRoundWinnerId = null;
+    state.mixRoundWinnerName = null;
+    state.mixRoundReason = null;
     state.currentIdx = Math.max(0, state.players.findIndex(p => p.id === setterId));
     els.mixitClueBar?.classList.add('hidden');
 
@@ -1913,6 +2250,7 @@
       : !(setter && setter.isAI);
 
     renderAll();
+    saveSessionState();
 
     if (isMeSetter) {
       els.mixitSecretInput.value = '';
@@ -1971,6 +2309,7 @@
         finishMixItLocalRound({ reason: 'timeout' });
       }
     });
+    saveSessionState();
 
     // If AI is a guesser (human hid the word in vs AI mode!), AI hunts the word!
     if (state.mode === 'ai') {
@@ -1998,6 +2337,10 @@
     if (!state) return;
     stopMixItTimers();
     state.mixPhase = 'result';
+    state.mixSecretWord = secretWord || state.mixSecretWord || null;
+    state.mixRoundWinnerId = winnerId || null;
+    state.mixRoundWinnerName = winnerName || null;
+    state.mixRoundReason = reason || 'timeout';
     selectedIndices = [];
     els.mixitClueBar?.classList.add('hidden');
 
@@ -2035,6 +2378,7 @@
     setText(els.mixitResultSub, I18N.t('mixitNextRound'));
     renderAll();
     showMixItPanel(els.mixitResultPanel);
+    saveSessionState();
   }
 
   function startMixItLocalRound(roundNum) {
@@ -2168,7 +2512,33 @@
       els.displayRoomCode.textContent = msg.code;
       renderWaitingRoom();
       showScreen(els.waitingRoomScreen);
+      saveSessionState();
       SoundFX.drop();
+    });
+
+    WordNet.on('room_rejoined', (msg) => {
+      myOnlineId = msg.playerId;
+      onlineRoomPlayers = msg.players;
+      onlineRoomConfig = msg.config;
+      if (msg.config && msg.config.language) {
+        applyLanguage(msg.config.language);
+      }
+      if (msg.started && msg.gameState) {
+        restoreOnlineGameState(msg);
+        showToast(`Reconnected to room ${msg.code}!`);
+      } else {
+        els.displayRoomCode.textContent = msg.code;
+        renderWaitingRoom();
+        showScreen(els.waitingRoomScreen);
+        saveSessionState();
+        showToast(`Back in room ${msg.code}!`);
+      }
+    });
+
+    WordNet.on('rejoin_failed', (msg) => {
+      clearSessionState();
+      showScreen(els.lobbyScreen);
+      showToast(`Room ${msg.code || ''} is no longer available.`);
     });
 
     WordNet.on('room_update', (msg) => {
@@ -2240,6 +2610,7 @@
       SoundFX.hint();
       showToast(I18N.t('mixitHintSent', msg.firstTile), 2800);
       updateMixItClueBar();
+      saveSessionState();
     });
     WordNet.on('mix_game_over', (msg) => {
       if (!state) return;
@@ -2435,6 +2806,7 @@
         SoundFX.hint();
         showToast(I18N.t('mixitHintSent', first), 2800);
         updateMixItClueBar();
+        saveSessionState();
       }
     });
 
@@ -2500,6 +2872,7 @@
 
     els.leaveRoomBtn?.addEventListener('click', () => {
       WordNet.leaveRoom();
+      clearSessionState();
       showScreen(els.lobbyScreen);
     });
     els.startOnlineGameBtn?.addEventListener('click', () => WordNet.startGame());
@@ -2550,6 +2923,7 @@
         state.houseRules = settings.houseRules;
         resetTurnTimer();
         renderAll();
+        saveSessionState();
       }
       closeModal(els.settingsModal);
       SoundFX.click();
@@ -2566,6 +2940,7 @@
       stopAllTimers();
       if (state && state.mode === 'online') WordNet.leaveRoom();
       state = null;
+      clearSessionState();
       els.mixitOverlay?.classList.add('hidden');
       els.mixitClueBar?.classList.add('hidden');
       closeModal(els.toolsModal);
@@ -2672,6 +3047,12 @@
         FX.drawStrikeLines(els.strikeSvg, els.gameGrid, selectedIndices, false);
       }
     });
+
+    window.addEventListener('pagehide', saveSessionState);
+    window.addEventListener('beforeunload', saveSessionState);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) saveSessionState();
+    });
   }
 
   function applyInviteFromUrl() {
@@ -2698,5 +3079,8 @@
   renderPlayerNameInputs();
   setupOnlineHandlers();
   bindEvents();
-  applyInviteFromUrl();
+  const didRestore = restoreSessionState();
+  if (!didRestore) {
+    applyInviteFromUrl();
+  }
 })();

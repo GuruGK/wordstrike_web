@@ -4,12 +4,30 @@
    ===================================================================== */
 
 window.WordNet = (() => {
+  const TOKEN_KEY = 'word_strike_reconnect_token';
   let ws = null;
   let handlers = {};
   let connected = false;
   let playerId = null;
   let roomCode = null;
   let isHost = false;
+
+  function getReconnectToken() {
+    try {
+      let token = sessionStorage.getItem(TOKEN_KEY);
+      if (!token) {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+          token = window.crypto.randomUUID();
+        } else {
+          token = `t_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+        }
+        sessionStorage.setItem(TOKEN_KEY, token);
+      }
+      return token;
+    } catch (_) {
+      return null;
+    }
+  }
 
   function getWsUrl() {
     if (window.location.protocol === 'file:') {
@@ -76,6 +94,11 @@ window.WordNet = (() => {
           roomCode = msg.code;
           isHost = msg.hostId === playerId;
         }
+        if (msg.type === 'room_rejoined') {
+          playerId = msg.playerId;
+          roomCode = msg.code;
+          isHost = msg.hostId === playerId;
+        }
         if (msg.type === 'room_update') {
           isHost = msg.hostId === playerId;
         }
@@ -123,8 +146,10 @@ window.WordNet = (() => {
     getPlayerId: () => playerId,
     getRoomCode: () => roomCode,
     getIsHost: () => isHost,
-    createRoom: (name, config) => send({ type: 'create_room', name, config }),
-    joinRoom: (code, name) => send({ type: 'join_room', code: code.toUpperCase(), name }),
+    getReconnectToken,
+    createRoom: (name, config) => send({ type: 'create_room', name, config, token: getReconnectToken() }),
+    joinRoom: (code, name) => send({ type: 'join_room', code: code.toUpperCase(), name, token: getReconnectToken() }),
+    rejoinRoom: (code) => send({ type: 'rejoin_room', code: String(code || '').toUpperCase(), token: getReconnectToken() }),
     leaveRoom: () => {
       send({ type: 'leave_room' });
       roomCode = null;

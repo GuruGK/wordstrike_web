@@ -30,9 +30,15 @@ const MIME_TYPES = {
 // Track connected WebSocket clients for heartbeat keepalive
 const clients = new Set();
 
-// In-memory rooms: Map<code, { code, hostId, config, started, players: Array<{id, name, ws}> }>
+// In-memory rooms: Map<code, { code, hostId, config, started, players: Array<{id, token, name, score, disconnected, disconnectTimer, client}>, gameState }>
 const rooms = new Map();
 let nextClientId = 1;
+const RECONNECT_GRACE_MS = 45000;
+const POWERUP_COSTS = { hint: 4, bomb: 5, swap: 5 };
+const PLAYER_COLORS = [
+  '#ffdd2e', '#ff5ca8', '#3df5c1', '#60b8ff', '#ff9b42',
+  '#c77dff', '#7ae582', '#ff6b6b', '#4cc9f0', '#f7b267'
+];
 
 function makeRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -114,8 +120,16 @@ function roomPlayerList(room) {
   return room.players.map(p => ({
     id: p.id,
     name: p.name,
-    isHost: p.id === room.hostId
+    isHost: p.id === room.hostId,
+    disconnected: Boolean(p.disconnected)
   }));
+}
+
+function clearPlayerDisconnectTimer(player) {
+  if (player && player.disconnectTimer) {
+    clearTimeout(player.disconnectTimer);
+    player.disconnectTimer = null;
+  }
 }
 
 function clearRoomTimers(room) {
@@ -130,11 +144,174 @@ function clearRoomTimers(room) {
   }
 }
 
+function initRoomGameState(room, grid) {
+  const cfg = room.config || {};
+  const lang = cfg.language || 'en';
+  const gameRule = cfg.gameRule || 'points';
+  const timedSeconds = Number(cfg.timedSeconds || 120);
+  room.gameState = {
+    language: lang,
+    gameRule,
+    targetPoints: Number(cfg.targetPoints || 25),
+    timedSeconds,
+    mixitRounds: Number(cfg.mixitRounds || 10),
+    endsAt: gameRule === 'timed' ? Date.now() + timedSeconds * 1000 : null,
+    turnTimerMax: Number(cfg.turnTimer || 0),
+    minWordLen: Number(cfg.minWordLen || (lang === 'ta' ? 2 : 3)),
+    allowDuplicates: cfg.allowDuplicates !== undefined ? Boolean(cfg.allowDuplicates) : true,
+    houseRules: Boolean(cfg.houseRules),
+    strikeAfterDrop: cfg.strikeAfterDrop !== undefined ? Boolean(cfg.strikeAfterDrop) : true,
+    powerupsEnabled: gameRule === 'mixit' ? false : Boolean(cfg.powerups),
+    starterLetters: Boolean(cfg.starterLetters),
+    grid: [...grid],
+    currentIdx: 0,
+    bonusDropIndex: -1,
+    lastDropIndex: -1,
+    lastDropColor: null,
+    history: [],
+    usedWords: [],
+    bestWord: '',
+    bestWordLen: 0,
+    totalStrikes: 0,
+    gameOver: false,
+    mixRound: 0,
+    mixPhase: null,
+    mixSetterId: null,
+    mixSetterName: '',
+    mixWordLen: 0,
+    mixHintChar: null,
+    mixRoundWinnerId: null,
+    mixRoundWinnerName: null,
+    mixRoundReason: null,
+    mixRoundIndices: [],
+    players: room.players.map((p, i) => ({
+      id: p.id,
+      name: p.name,
+      color: PLAYER_COLORS[i % PLAYER_COLORS.length],
+      isAI: false,
+      score: 0,
+      coins: 0,
+      strikes: 0,
+      powerups: { hint: 1, bomb: 1, swap: 1 }
+    }))
+  };
+}
+
+function buildRoomGameSnapshot(room) {
+  if (!room.started || !room.gameState) return null;
+  const gs = room.gameState;
+  const remainingSeconds = gs.gameRule === 'timed' && gs.endsAt
+    ? Math.max(0, Math.ceil((gs.endsAt - Date.now()) / 1000))
+    : gs.timedSeconds;
+  const mixRoundTimer = gs.gameRule === 'mixit' && room.mixPhase === 'guess' && room.mixRoundEndsAt
+    ? Math.max(0, Math.ceil((room.mixRoundEndsAt - Date.now()) / 1000))
+    : 60;
+  // Never expose the secret word during guessing phase
+  const mixSecretWord = (gs.gameRule === 'mixit' && room.mixPhase === 'result')
+    ? room.mixSecretWord
+    : null;
+  return {
+    ...gs,
+    grid: [...(room.mixPhase === 'guess' && room.mixGrid ? room.mixGrid : gs.grid)],
+    currentIdx: room.currentTurnIdx,
+    remainingSeconds,
+    mixRoundTimer,
+    mixSecretWord,
+    mixHintChar: room.mixHintRevealed ? room.mixFirstTile : null,
+    players: gs.players.map(p => ({
+      ...p,
+      powerups: { ...p.powerups }
+    })),
+    history: [...gs.history],
+    usedWords: [...gs.usedWords]
+  };
+}
+
+function applyGameActionToRoomState(room, actorIdx, action) {
+  const gs = room.gameState;
+  if (!gs || gs.gameOver) return;
+  const p = gs.players[actorIdx];
+  if (!p) return;
+  const actionType = action.type;
+
+  if (actionType === 'drop') {
+    const idx = Number(action.index);
+    if (Number.isInteger(idx) && idx >= 0 && idx < 25 && !gs.grid[idx]) {
+      gs.grid[idx] = action.letter;
+      gs.lastDropIndex = idx;
+      gs.lastDropColor = p.color;
+      gs.bonusDropIndex = action.holdTurn ? idx : -1;
+    }
+  } else if (actionType === 'strike') {
+    const indices = Array.isArray(action.indices) ? action.indices : [];
+    const word = String(action.word || '');
+    const pts = indices.length;
+    indices.forEach(idx => {
+      if (idx >= 0 && idx < 25) gs.grid[idx] = null;
+      if (gs.lastDropIndex === idx) gs.lastDropIndex = -1;
+    });
+    gs.bonusDropIndex = -1;
+    p.score += pts;
+    p.coins += gs.powerupsEnabled ? pts * 2 : 0;
+    p.strikes += 1;
+    gs.totalStrikes += 1;
+    const storeWord = gs.language === 'ta' ? word : word.toUpperCase();
+    if (storeWord && !gs.usedWords.includes(storeWord)) {
+      gs.usedWords.push(storeWord);
+    }
+    if (pts > gs.bestWordLen) {
+      gs.bestWord = storeWord;
+      gs.bestWordLen = pts;
+    }
+    gs.history.unshift({
+      word: storeWord,
+      points: pts,
+      playerName: p.name,
+      color: p.color
+    });
+    if (gs.gameRule === 'points' && p.score >= gs.targetPoints) {
+      gs.gameOver = true;
+    }
+  } else if (actionType === 'pass' || actionType === 'end_turn') {
+    gs.bonusDropIndex = -1;
+  } else if (actionType === 'bomb') {
+    const idx = Number(action.index);
+    if (p.powerups.bomb > 0 && Number.isInteger(idx) && idx >= 0 && idx < 25 && gs.grid[idx]) {
+      p.powerups.bomb -= 1;
+      gs.grid[idx] = null;
+      if (gs.lastDropIndex === idx) gs.lastDropIndex = -1;
+      if (gs.bonusDropIndex === idx) gs.bonusDropIndex = -1;
+    }
+  } else if (actionType === 'swap') {
+    const idx = Number(action.index);
+    if (p.powerups.swap > 0 && Number.isInteger(idx) && idx >= 0 && idx < 25 && gs.grid[idx]) {
+      p.powerups.swap -= 1;
+      gs.grid[idx] = action.letter;
+      gs.lastDropIndex = idx;
+      gs.lastDropColor = p.color;
+    }
+  } else if (actionType === 'buy') {
+    const cost = POWERUP_COSTS[action.item];
+    if (gs.powerupsEnabled && cost && p.coins >= cost) {
+      p.coins -= cost;
+      p.powerups[action.item] = (p.powerups[action.item] || 0) + 1;
+    }
+  } else if (actionType === 'hint') {
+    if (p.powerups.hint > 0) {
+      p.powerups.hint -= 1;
+    }
+  }
+}
+
 function startMixRoundServer(room, roundNum) {
   clearRoomTimers(room);
   const totalRounds = Number(room.config.mixitRounds || 10);
   if (roundNum > totalRounds || room.players.length < 2) {
     room.mixPhase = 'over';
+    if (room.gameState) {
+      room.gameState.mixPhase = 'over';
+      room.gameState.gameOver = true;
+    }
     broadcastRoom(room, {
       type: 'mix_game_over',
       scores: room.players.map(p => ({ id: p.id, name: p.name, score: p.score || 0 }))
@@ -148,7 +325,21 @@ function startMixRoundServer(room, roundNum) {
   room.mixFirstTile = null;
   room.mixHintRevealed = false;
   room.mixGrid = null;
+  room.mixRoundEndsAt = null;
   const setter = room.players[room.mixSetterIdx];
+  if (room.gameState) {
+    room.gameState.mixRound = room.mixRound;
+    room.gameState.mixPhase = 'pick';
+    room.gameState.mixSetterId = setter.id;
+    room.gameState.mixSetterName = setter.name;
+    room.gameState.mixWordLen = 0;
+    room.gameState.mixHintChar = null;
+    room.gameState.mixRoundWinnerId = null;
+    room.gameState.mixRoundWinnerName = null;
+    room.gameState.mixRoundReason = null;
+    room.gameState.mixRoundIndices = [];
+    room.gameState.currentIdx = room.mixSetterIdx;
+  }
   broadcastRoom(room, {
     type: 'mix_round_pick',
     round: room.mixRound,
@@ -162,6 +353,34 @@ function finishMixRoundServer(room, payload) {
   if (!room || room.mixPhase !== 'guess') return;
   clearRoomTimers(room);
   room.mixPhase = 'result';
+  room.mixRoundEndsAt = null;
+  if (room.gameState) {
+    room.gameState.mixPhase = 'result';
+    room.gameState.mixRoundWinnerId = payload.winnerId || null;
+    room.gameState.mixRoundWinnerName = payload.winnerName || null;
+    room.gameState.mixRoundReason = payload.reason || 'timeout';
+    room.gameState.mixRoundIndices = payload.indices || [];
+    if (payload.reason === 'found' && payload.winnerId) {
+      const gp = room.gameState.players.find(pl => pl.id === payload.winnerId);
+      if (gp) {
+        gp.score = (gp.score || 0) + 1;
+        gp.strikes = (gp.strikes || 0) + 1;
+      }
+      if (room.mixSecretWord) {
+        room.gameState.history.unshift({
+          word: room.mixSecretWord,
+          points: 1,
+          playerName: payload.winnerName || ''
+        });
+        const wLen = [...room.mixSecretWord].length;
+        if (wLen > room.gameState.bestWordLen) {
+          room.gameState.bestWord = room.mixSecretWord;
+          room.gameState.bestWordLen = wLen;
+        }
+      }
+      room.gameState.totalStrikes += 1;
+    }
+  }
   broadcastRoom(room, {
     type: 'mix_round_end',
     round: room.mixRound,
@@ -178,18 +397,19 @@ function finishMixRoundServer(room, payload) {
   }, 3400);
 }
 
-function removeClientFromRoom(client) {
-  if (!client.roomCode) return;
-  const room = rooms.get(client.roomCode);
-  client.roomCode = null;
-  if (!room) return;
-  room.players = room.players.filter(p => p.id !== client.id);
+function removePlayerRecord(room, playerId) {
+  const target = room.players.find(p => p.id === playerId);
+  if (target) clearPlayerDisconnectTimer(target);
+  room.players = room.players.filter(p => p.id !== playerId);
+  if (room.gameState) {
+    room.gameState.players = room.gameState.players.filter(p => p.id !== playerId);
+  }
   if (room.players.length === 0) {
     clearRoomTimers(room);
     rooms.delete(room.code);
     return;
   }
-  if (room.hostId === client.id) {
+  if (room.hostId === playerId) {
     room.hostId = room.players[0].id;
   }
   if (room.currentTurnIdx >= room.players.length) {
@@ -198,6 +418,38 @@ function removeClientFromRoom(client) {
   if (room.mixSetterIdx >= room.players.length) {
     room.mixSetterIdx = 0;
   }
+  broadcastRoom(room, {
+    type: 'room_update',
+    code: room.code,
+    hostId: room.hostId,
+    config: room.config,
+    players: roomPlayerList(room)
+  });
+}
+
+function removeClientFromRoom(client, immediate = true) {
+  if (!client.roomCode) return;
+  const room = rooms.get(client.roomCode);
+  client.roomCode = null;
+  if (!room) return;
+  const player = room.players.find(p => p.id === client.id);
+  if (!player || player.client !== client) return;
+
+  if (immediate) {
+    removePlayerRecord(room, player.id);
+    return;
+  }
+
+  // Soft disconnect: hold the player's slot briefly so a page refresh seamlessly reconnects
+  player.disconnected = true;
+  player.client = null;
+  clearPlayerDisconnectTimer(player);
+  player.disconnectTimer = setTimeout(() => {
+    if (player.disconnected && rooms.get(room.code) === room) {
+      removePlayerRecord(room, player.id);
+    }
+  }, RECONNECT_GRACE_MS);
+
   broadcastRoom(room, {
     type: 'room_update',
     code: room.code,
@@ -217,9 +469,10 @@ function handleMessage(client, rawText) {
 
   switch (msg.type) {
     case 'create_room': {
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, true);
       const code = makeRoomCode();
       const name = String(msg.name || 'Player').slice(0, 12);
+      const token = msg.token ? String(msg.token).slice(0, 128) : null;
       const room = {
         code,
         hostId: client.id,
@@ -239,15 +492,17 @@ function handleMessage(client, rawText) {
         },
         started: false,
         currentTurnIdx: 0,
+        gameState: null,
         mixRound: 0,
         mixPhase: null,
         mixSetterIdx: 0,
         mixSecretWord: null,
         mixFirstTile: null,
         mixHintRevealed: false,
+        mixRoundEndsAt: null,
         mixTimer: null,
         mixNextTimer: null,
-        players: [{ id: client.id, name, score: 0, client }]
+        players: [{ id: client.id, token, name, score: 0, disconnected: false, disconnectTimer: null, client }]
       };
       rooms.set(code, room);
       client.roomCode = code;
@@ -277,9 +532,10 @@ function handleMessage(client, rawText) {
         sendJson(client, { type: 'error_msg', message: `Room is full (max ${maxPlayers} players)!` });
         return;
       }
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, true);
       const name = String(msg.name || 'Player').slice(0, 12);
-      room.players.push({ id: client.id, name, score: 0, client });
+      const token = msg.token ? String(msg.token).slice(0, 128) : null;
+      room.players.push({ id: client.id, token, name, score: 0, disconnected: false, disconnectTimer: null, client });
       client.roomCode = code;
 
       sendJson(client, {
@@ -303,8 +559,61 @@ function handleMessage(client, rawText) {
       break;
     }
 
+    case 'rejoin_room': {
+      const code = String(msg.code || '').toUpperCase().trim();
+      const token = msg.token ? String(msg.token).slice(0, 128) : null;
+      const room = rooms.get(code);
+      const player = room && token ? room.players.find(p => p.token && p.token === token) : null;
+      if (!room || !player) {
+        sendJson(client, { type: 'rejoin_failed', code });
+        return;
+      }
+
+      if (client.roomCode && client.roomCode !== room.code) {
+        removeClientFromRoom(client, true);
+      }
+
+      const prevClient = player.client;
+      if (prevClient && prevClient !== client) {
+        prevClient.roomCode = null;
+        prevClient.closed = true;
+        clients.delete(prevClient);
+        try { prevClient.socket.destroy(); } catch (_) {}
+      }
+
+      clearPlayerDisconnectTimer(player);
+      player.disconnected = false;
+      player.client = client;
+      client.id = player.id;
+      client.roomCode = room.code;
+
+      sendJson(client, {
+        type: 'room_rejoined',
+        playerId: player.id,
+        code: room.code,
+        hostId: room.hostId,
+        config: room.config,
+        players: roomPlayerList(room),
+        started: room.started,
+        gameState: buildRoomGameSnapshot(room)
+      });
+
+      room.players.forEach(p => {
+        if (p.id !== player.id) {
+          sendJson(p.client, {
+            type: 'room_update',
+            code: room.code,
+            hostId: room.hostId,
+            config: room.config,
+            players: roomPlayerList(room)
+          });
+        }
+      });
+      break;
+    }
+
     case 'leave_room': {
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, true);
       break;
     }
 
@@ -323,18 +632,21 @@ function handleMessage(client, rawText) {
       room.players.forEach(p => { p.score = 0; });
 
       if (room.config.gameRule === 'mixit') {
+        const emptyGrid = Array(25).fill(null);
+        initRoomGameState(room, emptyGrid);
         broadcastRoom(room, {
           type: 'game_started',
           code: room.code,
           config: room.config,
           players: roomPlayerList(room),
-          grid: Array(25).fill(null)
+          grid: emptyGrid
         });
         startMixRoundServer(room, 1);
         break;
       }
 
       const grid = createStarterGrid(Boolean(room.config.starterLetters), room.config.language || 'en');
+      initRoomGameState(room, grid);
       broadcastRoom(room, {
         type: 'game_started',
         code: room.code,
@@ -363,6 +675,13 @@ function handleMessage(client, rawText) {
       room.mixGrid = grid;
       room.mixPhase = 'guess';
       room.mixHintRevealed = false;
+      room.mixRoundEndsAt = Date.now() + 60000;
+      if (room.gameState) {
+        room.gameState.mixPhase = 'guess';
+        room.gameState.mixWordLen = wordLen;
+        room.gameState.mixHintChar = null;
+        room.gameState.grid = [...grid];
+      }
 
       // Broadcast mixed grid to all WITHOUT exposing the secret word!
       broadcastRoom(room, {
@@ -415,6 +734,7 @@ function handleMessage(client, rawText) {
       const setter = room.players[room.mixSetterIdx];
       if (!setter || setter.id !== client.id) return;
       room.mixHintRevealed = true;
+      if (room.gameState) room.gameState.mixHintChar = room.mixFirstTile;
       broadcastRoom(room, { type: 'mix_hint', firstTile: room.mixFirstTile });
       break;
     }
@@ -432,6 +752,13 @@ function handleMessage(client, rawText) {
         return;
       }
 
+      applyGameActionToRoomState(room, actorIdx, msg.action);
+
+      // Hint is private/local UI highlight; update server count only, don't broadcast or advance turn
+      if (actionType === 'hint') {
+        break;
+      }
+
       // Drop with holdTurn=true keeps the turn on the same player so they can Strike After Drop!
       if (
         (actionType === 'drop' && !msg.action.holdTurn) ||
@@ -440,6 +767,7 @@ function handleMessage(client, rawText) {
         actionType === 'end_turn'
       ) {
         room.currentTurnIdx = (room.currentTurnIdx + 1) % room.players.length;
+        if (room.gameState) room.gameState.currentIdx = room.currentTurnIdx;
       }
 
       broadcastRoom(room, {
@@ -559,10 +887,10 @@ server.on('upgrade', (req, socket) => {
       }
 
       if (opcode === 0x08) {
-        // Close frame
+        // Close frame (use grace period so a browser refresh can seamlessly rejoin)
         client.closed = true;
         clients.delete(client);
-        removeClientFromRoom(client);
+        removeClientFromRoom(client, false);
         socket.end();
         return;
       } else if (opcode === 0x09) {
@@ -584,7 +912,7 @@ server.on('upgrade', (req, socket) => {
     if (client.closed) return;
     client.closed = true;
     clients.delete(client);
-    removeClientFromRoom(client);
+    removeClientFromRoom(client, false);
   };
   socket.on('close', onClose);
   socket.on('error', onClose);
@@ -596,7 +924,7 @@ const heartbeat = setInterval(() => {
     if (!client.alive) {
       client.closed = true;
       clients.delete(client);
-      removeClientFromRoom(client);
+      removeClientFromRoom(client, false);
       try { client.socket.destroy(); } catch (_) {}
       continue;
     }
